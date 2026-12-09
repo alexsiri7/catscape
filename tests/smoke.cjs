@@ -353,7 +353,7 @@ test('the study window glass and the hooman cannot be swatted open', () => {
   t.enterRoom('study', 130, 150, 1);
   tap('paw');
   assert.ok(t.thoughts.some(th => /Bapped da hooman/.test(th.text)));
-  assert.equal(t.story.human, 'sit');
+  assert.equal(t.cur.human.state, 'sit');
 });
 
 test('keyboard arrow keys, space, h, m and blur are wired to the game', () => {
