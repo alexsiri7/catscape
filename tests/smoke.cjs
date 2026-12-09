@@ -264,6 +264,24 @@ test('office wires only zap Lyra while sparking, and the cactus always stings', 
   assert.equal(t.deaths, 2);
 });
 
+test('standing in a tutorial spot makes Lyra think its thought once', () => {
+  const thinksAt = (room, x, y, text) => {
+    t.enterRoom(room, x, y, 1); step(3);
+    assert.ok(t.thoughts.some(th => th.text === text), `${room} at ${x},${y}: ${text}`);
+    t.thoughts.length = 0;
+    t.enterRoom(room, x, y, 1); step(3);
+    assert.ok(!t.thoughts.some(th => th.text === text), `${room}: ${text} repeated`);
+  };
+  thinksAt('hall', 7*16, 166, "Stairs too tall from dis side. But dat box looks pushable.");
+  thinksAt('landing', 16*16, 166, "Won't budge. It haz a little yellow light. Like... a light switch?");
+  thinksAt('kitchen', 6*16, 166, "Da Feed-O-Matic. Only gives breakfast at 7am. Unless I persuade it. (SWAT it.)");
+  until(() => (t.frame + 50) % 220 === 100, 221);
+  thinksAt('kitchen', 196, 134, "Dat hob keeps turning on. Time it right. (Walk across when the flames are off.)");
+  until(() => t.frame % 160 === 60, 161);
+  thinksAt('office', 146, 166, "Sparky wires. Only cross when dey stop sparking.");
+  assert.equal(t.deaths, 0);
+});
+
 test('the roomba kills on contact, and restart resets the room', () => {
   t.enterRoom('living', 128, 166, 1);
   assert.equal(t.cur.roombas[0].x, 176);
