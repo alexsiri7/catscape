@@ -212,6 +212,15 @@ function hintFor(id){
 }
 
 /* ---------- World ---------- */
+const GATES = {
+  X: { col:'#ff6b6b', plate:{ player:"Da gate opened when I stood here! ...and it closes when I get off. Needs sumthin heavy to sit on it.",
+                              heavy:"Heavy fings on plates keep da gates open. I iz genius." } },
+  Y: { col:'#6bd0ff', plate:{ player:"A blue plate. Sumthin clunked... but it'll unclunk when I step off. Needs sumthin heavy.",
+                              heavy:"Clunk! Heavy fing on da blue plate. Dat blue gate in hooman's office must be open now." } },
+  K: { col:'#ffd35a' },
+};
+const perGate = v => Object.fromEntries(Object.keys(GATES).map(g => [g, v]));
+
 let state = 'title', world, cur, grid, player, objs, roombas, fishes, plates, levers, feeders, kibbles, fans;
 let story = newStory(), anim = newAnim();
 let fishTotal = 0, fishGot = 0, deaths = 0;
@@ -225,12 +234,12 @@ fishTotal = ROOM_IDS.reduce((n, id) => n + ROOMS[id].map.join('').split('f').len
 
 // The escape rules: everything gameplay and hints decide on. Presentation lives in anim.
 function newStory(){
-  return { gateOpen:{ X:false, Y:false, K:false }, leverOn:false, hasZoomies:false,
+  return { gateOpen:perGate(false), leverOn:false, hasZoomies:false,
            heatingOn:false, valveOpen:false, heat:0, windowOpen:false, netHits:0, netDown:false,
            birdState:'perched', birdT:0 };
 }
 function newAnim(){
-  return { gates:{ X:0, Y:0, K:0 }, win:0, netFall:0, netShake:0 };
+  return { gates:perGate(0), win:0, netFall:0, netShake:0 };
 }
 
 function newPlayer(){
@@ -287,9 +296,13 @@ function resetRoom(){
   const fresh = parseRoom(cur.id);
   cur.objs = fresh.objs; cur.roombas = fresh.roombas;
   bindRoom();
+  respawnAtEntry();
+  updatePlates(true);
+}
+
+function respawnAtEntry(){
   const e = cur.entry;
   Object.assign(player, { x:e.x, y:e.y, facing:e.facing, vx:0, vy:0, state:'normal', dbl:false });
-  updatePlates(true);
 }
 
 function newGame(){
@@ -384,7 +397,6 @@ const VASE = [
   "..g..g..", ".g.gg.g.", "..gggg..", "..bbbb..", "...bb...", "..bbbb..",
   ".bbhbbb.", ".bhbbbb.", ".bbbbbb.", "..bbbb..", "..bbbb.." ];
 const VASE_PAL = { g:'#5cc46a', b:'#4f7fd6', h:'#a9c6ff' };
-const GATE_COL = { X:'#ff6b6b', Y:'#6bd0ff', K:'#ffd35a' };
 
 function drawSprite(spr, pal, x, y, flip=false, s=1, override) {
   const w = spr[0].length;
@@ -503,7 +515,7 @@ function toggleMute(){ muted = !muted; muteBtn.textContent = muted ? 'Sound off'
 muteBtn.addEventListener('click', e => { audioInit(); toggleMute(); e.currentTarget.blur(); });
 
 /* ---------- Collision helpers ---------- */
-const isGate = c => c === 'X' || c === 'Y' || c === 'K';
+const isGate = c => Object.hasOwn(GATES, c);
 const SOLID = new Set(['#','B','S','C','L','F','U','H','A']);
 const isPlat = c => c === '=' || c === 't';
 function tile(tx, ty){
@@ -726,19 +738,20 @@ function setGate(g, open, silent){
   story.gateOpen[g] = open;
   if (!silent && grid.some(row => row.includes(g))) SFX.gate();
 }
+function restsOn(b, pl){
+  return Math.abs(b.y + b.h - (pl.ty + 1) * T) < 1 && b.x < pl.tx*T + 15 && b.x + b.w > pl.tx*T + 1;
+}
 function updatePlates(silent){
   const want = {};
   for (const pl of plates) {
-    const top = (pl.ty + 1) * T, was = pl.down;
-    pl.down = [player, ...objs].some(b => Math.abs(b.y + b.h - top) < 1 && b.x < pl.tx*T + 15 && b.x + b.w > pl.tx*T + 1);
-    pl.held = objs.some(b => Math.abs(b.y + b.h - top) < 1 && b.x < pl.tx*T + 15 && b.x + b.w > pl.tx*T + 1);
+    const was = pl.down, byPlayer = restsOn(player, pl);
+    pl.held = objs.some(b => restsOn(b, pl));
+    pl.down = byPlayer || pl.held;
     if (pl.down && !was && !silent) {
       SFX.plate();
-      const byPlayer = Math.abs(player.y + player.h - top) < 1 && player.x < pl.tx*T + 15 && player.x + player.w > pl.tx*T + 1;
-      if (byPlayer && pl.g === 'X') thinkOnce('plateX', "Da gate opened when I stood here! ...and it closes when I get off. Needs sumthin heavy to sit on it.");
-      if (byPlayer && pl.g === 'Y') thinkOnce('plateY', "A blue plate. Sumthin clunked... but it'll unclunk when I step off. Needs sumthin heavy.");
-      if (!byPlayer && pl.g === 'Y') thinkOnce('plateObjY', "Clunk! Heavy fing on da blue plate. Dat blue gate in hooman's office must be open now.");
-      else if (!byPlayer) thinkOnce('plateObj' + pl.g, "Heavy fings on plates keep da gates open. I iz genius.");
+      const thought = GATES[pl.g].plate;
+      if (byPlayer) thinkOnce('plate' + pl.g, thought.player);
+      else thinkOnce('plateObj' + pl.g, thought.heavy);
     }
     want[pl.g] = want[pl.g] || pl.down;
   }
@@ -747,20 +760,20 @@ function updatePlates(silent){
 }
 
 const DEATH = {
-  roomba: ["Roomba'd!", "Note to self: Roomba bad."],
-  water:  ["SPLOOSH!", "WET. I iz WET. Worst. Day. Ever."],
-  cactus: ["OUCH!", "Cactus. Pointy. Lesson learned."],
-  zap:    ["ZAP!", "ZAPPED. Mah fur iz all fluffy now."],
-  hob:    ["HOT!", "Hot hot HOT! Da hob iz not a bed."],
+  roomba: { msg:"Roomba'd!", thought:"Note to self: Roomba bad.",          sfx:SFX.die,    col:'#f0a040' },
+  water:  { msg:"SPLOOSH!",  thought:"WET. I iz WET. Worst. Day. Ever.",   sfx:SFX.splash, col:'#8fd3ff' },
+  cactus: { msg:"OUCH!",     thought:"Cactus. Pointy. Lesson learned.",    sfx:SFX.die,    col:'#f0a040' },
+  zap:    { msg:"ZAP!",      thought:"ZAPPED. Mah fur iz all fluffy now.", sfx:SFX.die,    col:'#fff27a' },
+  hob:    { msg:"HOT!",      thought:"Hot hot HOT! Da hob iz not a bed.",  sfx:SFX.die,    col:'#f0a040' },
 };
 function die(cause){
   if (state !== 'play') return;
   state = 'dead'; deadT = 80; deaths++;
   const d = DEATH[cause] || DEATH.roomba;
-  deathMsg = d[0];
-  cause === 'water' ? SFX.splash() : SFX.die();
-  puff(player.x + 6, player.y + 5, 18, cause === 'water' ? '#8fd3ff' : cause === 'zap' ? '#fff27a' : '#f0a040', 1.4);
-  thinkNow(!seen.has('die' + cause) ? d[1] : ["Ow. Undignified.", "Dat was anuvver life.", "Nine lives iz not dat many."][deaths % 3]);
+  deathMsg = d.msg;
+  d.sfx();
+  puff(player.x + 6, player.y + 5, 18, d.col, 1.4);
+  thinkNow(!seen.has('die' + cause) ? d.thought : ["Ow. Undignified.", "Dat was anuvver life.", "Nine lives iz not dat many."][deaths % 3]);
   seen.add('die' + cause);
 }
 
@@ -1081,7 +1094,7 @@ function checkEscape(){
 
 function update(){
   frame++;
-  for (const g of ['X','Y','K']) anim.gates[g] += ((story.gateOpen[g] ? 1 : 0) - anim.gates[g]) * 0.2;
+  for (const g in GATES) anim.gates[g] += ((story.gateOpen[g] ? 1 : 0) - anim.gates[g]) * 0.2;
   if (fadeT > 0) fadeT--;
   if (thoughts.length && state !== 'title' && state !== 'win') {
     const th = thoughts[0];
@@ -1096,8 +1109,7 @@ function update(){
     if (state === 'play') updateHints();
   } else if (state === 'dead') {
     if (--deadT <= 0) {
-      const e = cur.entry;
-      Object.assign(player, { x:e.x, y:e.y, facing:e.facing, vx:0, vy:0, state:'normal', dbl:false });
+      respawnAtEntry();
       fadeT = 16; state = 'play';
     }
   } else if (state === 'exit') {
@@ -1265,20 +1277,20 @@ function drawGate(tx, ty, g){
     ctx.fillRect(x+3, y+1, 10, 1);
     if (bh > 3) ctx.fillRect(x+3, y+bh-2, 10, 1);
   }
-  ctx.fillStyle = story.gateOpen[g] ? '#5cff8a' : GATE_COL[g];
+  ctx.fillStyle = story.gateOpen[g] ? '#5cff8a' : GATES[g].col;
   ctx.fillRect(x+1, y+2, 2, 2);
 }
 function drawPlate(pl){
   const x = pl.tx*T, y = pl.ty*T;
   ctx.fillStyle = '#3a3a48'; ctx.fillRect(x+1, y+14, 14, 2);
-  ctx.fillStyle = GATE_COL[pl.g]; ctx.fillRect(x+2, y + (pl.down ? 15 : 13), 12, pl.down ? 1 : 2);
+  ctx.fillStyle = GATES[pl.g].col; ctx.fillRect(x+2, y + (pl.down ? 15 : 13), 12, pl.down ? 1 : 2);
 }
 function drawLever(lv){
   const x = lv.tx*T, y = lv.ty*T;
   ctx.fillStyle = '#e8e0d0'; ctx.fillRect(x+5, y+3, 6, 10);
   ctx.fillStyle = '#b8b0a0'; ctx.fillRect(x+5, y+12, 6, 1);
   ctx.fillStyle = story.leverOn ? '#5cff8a' : '#8a8378'; ctx.fillRect(x+7, story.leverOn ? y+4 : y+8, 2, 4);
-  if (!story.leverOn && (frame >> 5) & 1) { ctx.fillStyle = GATE_COL.K; ctx.fillRect(x+7, y+1, 2, 1); }
+  if (!story.leverOn && (frame >> 5) & 1) { ctx.fillStyle = GATES.K.col; ctx.fillRect(x+7, y+1, 2, 1); }
 }
 function drawBox(o){
   const x = Math.round(o.x), y = Math.round(o.y);
