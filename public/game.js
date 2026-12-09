@@ -839,86 +839,119 @@ function updateBird(){
 
 function updatePlayerState(dir){
   const p = player;
-  if (p.state === 'climb') {
-    p.ct++;
-    if (p.ct >= 16) { p.x = p.cx1; p.y = p.cy1; p.state = 'normal'; p.ground = true; p.vx = p.vy = 0; }
-  } else if (p.state === 'hang') {
-    if (pressed.has('down') || dir === -p.facing) { p.state = 'normal'; p.grabCD = 14; p.vy = 0.5; }
-    else if (p.jumpBuf > 0 && p.mid) {
-      // shimmy up one shelf, if there's room
-      if (!hitSolid(p.x, p.y - T, p.w, p.h)) { p.jumpBuf = 0; p.state = 'shimmy'; p.ct = 0; p.cy0 = p.y; SFX.grab(); }
-    }
-    else if (p.jumpBuf > 0) { p.jumpBuf = 0; p.state = 'climb'; p.ct = 0; p.cx0 = p.x; p.cy0 = p.y; SFX.climb(); }
-  } else if (p.state === 'shimmy') {
-    p.ct++;
-    p.y = p.cy0 - T * Math.min(1, p.ct / 10);
-    if (p.ct >= 10) {
-      p.hly -= T; p.y = p.hly - 3; p.state = 'hang';
-      const aty = p.hly / T;
-      p.mid = tile(p.htx, aty - 1) === 'C';
-      if (!p.mid) {
-        const cx = p.facing > 0 ? p.htx*T + 1 : p.htx*T + T - p.w - 1, cy = p.hly - p.h;
-        if (solidAt(p.htx, aty - 1) || hitSolid(cx, cy, p.w, p.h)) { p.state = 'normal'; p.grabCD = 14; }
-        else { p.cx1 = cx; p.cy1 = cy; }
-      }
-    }
-  } else {
-    // doorways: JUMP while standing in one
-    const door = p.ground ? doorAt(p) : null;
-    if (door) thinkOnce('door', "A doorway. (Stand in it and press JUMP to go through.)", 240);
-    if (door && p.jumpBuf > 0) { p.jumpBuf = 0; goDoor(door); return true; }
+  if (p.state === 'climb') updateClimb();
+  else if (p.state === 'hang') updateHang(dir);
+  else if (p.state === 'shimmy') updateShimmy();
+  else return updateOnFoot(dir);
+  return false;
+}
 
-    if (dir) p.facing = dir;
-    const target = dir * RUN * (p.pushing ? 0.6 : 1);
-    p.vx += (target - p.vx) * (p.ground ? 0.35 : 0.2);
-    if (Math.abs(p.vx) < 0.05) p.vx = 0;
-    if (p.ground) { p.coyote = 6; p.dbl = false; } else if (p.coyote > 0) p.coyote--;
-    if (p.jumpBuf > 0) {
-      if (p.coyote > 0) {
-        p.vy = JUMPV; p.jumpBuf = 0; p.coyote = 0; p.ground = false; SFX.jump();
-        if (cur.id === 'living' && !story.hasZoomies && p.x > 12*T) thinkOnce('tooHigh', "Too high. I need sum serious zoomies for dat.");
-      } else if (story.hasZoomies && !p.dbl) {
-        p.vy = JUMPV; p.jumpBuf = 0; p.dbl = true; SFX.djump();
-        puff(p.x + 6, p.y + p.h, 8, '#9dffb0', .8);
-      }
-    }
-    if (pressed.has('down') && p.ground) {
-      if (onShelf(p)) { p.dropT = 10; p.ground = false; }
-      else { p.meowT = 45; meow(); }
-    }
-    if (p.dropT > 0) p.dropT--;
-    p.vy = Math.min(MAXF, p.vy + GRAV);
-    movePlayerX(p.vx);
-    const wasGround = p.ground, fallV = p.vy;
-    p.ground = false;
-    moveBodyY(p, p.vy, { boxes:true, drop:p.dropT > 0 });
-    if (!p.ground) p.ground = grounded(p);
-    if (p.ground && !wasGround && fallV > 3) puff(p.x + 6, p.y + p.h, 6, '#d8c8b0', .7);
-    if (!p.ground && p.vy > -1.6 && p.grabCD === 0) tryGrab();
-    if (pressed.has('paw') && p.state === 'normal') { p.pawT = 12; doPaw(); }
-    for (const fan of fans) {
-      if (!fan.on) continue;
-      const top = (fan.ty + 1) * T;
-      if (p.ground && Math.abs(p.y + p.h - top) < 1 && p.x + p.w/2 < fan.tx*T + 6 && p.x > fan.tx*T - 7*T) {
-        movePlayerX(fan.dir * 0.75);
-        if (frame % 4 === 0) particles.push({ x:fan.tx*T + 2, y:top - 4 - Math.random()*8, vx:fan.dir * 3, vy:0, life:25, col:'rgba(220,235,255,.7)' });
-        thinkOnce('fan', "Da fan iz blowing me AWAY! Must... reach... fan... and bap it.");
-      }
-    }
-    if (p.pushing) thinkOnce('push', "Boxes. Best fing hoomans ever made.", 150);
-    if (cur.id === 'hall' && p.ground && p.y > 150 && p.x < 9*T && p.x > 6*T && !story.gateOpen.K)
-      thinkOnce('hallStuck', "Stairs too tall from dis side. But dat box looks pushable.");
-    if (cur.id === 'landing' && p.x > 15*T && !story.gateOpen.K) thinkOnce('gateK', "Won't budge. It haz a little yellow light. Like... a light switch?");
-    if (cur.id === 'kitchen' && feeders.length && p.x < 8*T && p.x > 5*T) thinkOnce('feeder', "Da Feed-O-Matic. Only gives breakfast at 7am. Unless I persuade it. (SWAT it.)");
+function updateClimb(){
+  const p = player;
+  p.ct++;
+  if (p.ct >= 16) { p.x = p.cx1; p.y = p.cy1; p.state = 'normal'; p.ground = true; p.vx = p.vy = 0; }
+}
+function updateHang(dir){
+  const p = player;
+  if (pressed.has('down') || dir === -p.facing) { p.state = 'normal'; p.grabCD = 14; p.vy = 0.5; }
+  else if (p.jumpBuf > 0 && p.mid) {
+    // shimmy up one shelf, if there's room
+    if (!hitSolid(p.x, p.y - T, p.w, p.h)) { p.jumpBuf = 0; p.state = 'shimmy'; p.ct = 0; p.cy0 = p.y; SFX.grab(); }
+  }
+  else if (p.jumpBuf > 0) { p.jumpBuf = 0; p.state = 'climb'; p.ct = 0; p.cx0 = p.x; p.cy0 = p.y; SFX.climb(); }
+}
+function updateShimmy(){
+  const p = player;
+  p.ct++;
+  p.y = p.cy0 - T * Math.min(1, p.ct / 10);
+  if (p.ct < 10) return;
+  p.hly -= T; p.y = p.hly - 3; p.state = 'hang';
+  const aty = p.hly / T;
+  p.mid = tile(p.htx, aty - 1) === 'C';
+  if (!p.mid) {
+    const cx = p.facing > 0 ? p.htx*T + 1 : p.htx*T + T - p.w - 1, cy = p.hly - p.h;
+    if (solidAt(p.htx, aty - 1) || hitSolid(cx, cy, p.w, p.h)) { p.state = 'normal'; p.grabCD = 14; }
+    else { p.cx1 = cx; p.cy1 = cy; }
+  }
+}
 
-    // walking off the edge of the screen into the next room
-    const cx = p.x + p.w / 2;
-    if (cx < 0 || cx > W) {
-      const n = roomAt(cur.def.gx + (cx < 0 ? -1 : 1), cur.def.gy);
-      if (n) { enterRoom(n, cx < 0 ? W - p.w - 1 : 1, p.y, cx < 0 ? -1 : 1); return true; }
-      p.x = Math.max(0, Math.min(W - p.w, p.x));
+// Returns true when Lyra left the room, so the rest of the frame must not run.
+function updateOnFoot(dir){
+  const p = player;
+  if (useDoorway()) return true;
+  runAndJump(dir);
+  dropOrMeow();
+  applyGravityAndCollide();
+  if (!p.ground && p.vy > -1.6 && p.grabCD === 0) tryGrab();
+  if (pressed.has('paw') && p.state === 'normal') { p.pawT = 12; doPaw(); }
+  blowByFans();
+  if (p.pushing) thinkOnce('push', "Boxes. Best fing hoomans ever made.", 150);
+  return crossRoomEdge();
+}
+
+function useDoorway(){
+  const p = player;
+  const door = p.ground ? doorAt(p) : null;
+  if (!door) return false;
+  thinkOnce('door', "A doorway. (Stand in it and press JUMP to go through.)", 240);
+  if (p.jumpBuf === 0) return false;
+  p.jumpBuf = 0; goDoor(door);
+  return true;
+}
+function runAndJump(dir){
+  const p = player;
+  if (dir) p.facing = dir;
+  const target = dir * RUN * (p.pushing ? 0.6 : 1);
+  p.vx += (target - p.vx) * (p.ground ? 0.35 : 0.2);
+  if (Math.abs(p.vx) < 0.05) p.vx = 0;
+  if (p.ground) { p.coyote = 6; p.dbl = false; } else if (p.coyote > 0) p.coyote--;
+  if (p.jumpBuf === 0) return;
+  if (p.coyote > 0) {
+    p.vy = JUMPV; p.jumpBuf = 0; p.coyote = 0; p.ground = false; SFX.jump();
+    if (cur.id === 'living' && !story.hasZoomies && p.x > 12*T) thinkOnce('tooHigh', "Too high. I need sum serious zoomies for dat.");
+  } else if (story.hasZoomies && !p.dbl) {
+    p.vy = JUMPV; p.jumpBuf = 0; p.dbl = true; SFX.djump();
+    puff(p.x + 6, p.y + p.h, 8, '#9dffb0', .8);
+  }
+}
+function dropOrMeow(){
+  const p = player;
+  if (pressed.has('down') && p.ground) {
+    if (onShelf(p)) { p.dropT = 10; p.ground = false; }
+    else { p.meowT = 45; meow(); }
+  }
+  if (p.dropT > 0) p.dropT--;
+}
+function applyGravityAndCollide(){
+  const p = player;
+  p.vy = Math.min(MAXF, p.vy + GRAV);
+  movePlayerX(p.vx);
+  const wasGround = p.ground, fallV = p.vy;
+  p.ground = false;
+  moveBodyY(p, p.vy, { boxes:true, drop:p.dropT > 0 });
+  if (!p.ground) p.ground = grounded(p);
+  if (p.ground && !wasGround && fallV > 3) puff(p.x + 6, p.y + p.h, 6, '#d8c8b0', .7);
+}
+function blowByFans(){
+  const p = player;
+  for (const fan of fans) {
+    if (!fan.on) continue;
+    const top = (fan.ty + 1) * T;
+    if (p.ground && Math.abs(p.y + p.h - top) < 1 && p.x + p.w/2 < fan.tx*T + 6 && p.x > fan.tx*T - 7*T) {
+      movePlayerX(fan.dir * 0.75);
+      if (frame % 4 === 0) particles.push({ x:fan.tx*T + 2, y:top - 4 - Math.random()*8, vx:fan.dir * 3, vy:0, life:25, col:'rgba(220,235,255,.7)' });
+      thinkOnce('fan', "Da fan iz blowing me AWAY! Must... reach... fan... and bap it.");
     }
   }
+}
+// walking off the edge of the screen into the next room
+function crossRoomEdge(){
+  const p = player;
+  const cx = p.x + p.w / 2;
+  if (cx >= 0 && cx <= W) return false;
+  const n = roomAt(cur.def.gx + (cx < 0 ? -1 : 1), cur.def.gy);
+  if (n) { enterRoom(n, cx < 0 ? W - p.w - 1 : 1, p.y, cx < 0 ? -1 : 1); return true; }
+  p.x = Math.max(0, Math.min(W - p.w, p.x));
   return false;
 }
 
@@ -977,16 +1010,34 @@ function updatePlay(){
   tickStudyAnim();
   updateHooman();
   if (p.state === 'normal' || p.state === 'hang') { const hz = hazardAt(p); if (hz) { die(hz); return; } }
-  if (cur.id === 'kitchen' && p.y < 150 && p.x > 12*T) thinkOnce('hobSeen', "Dat hob keeps turning on. Time it right. (Walk across when the flames are off.)");
-  if (cur.id === 'office' && p.y > 150 && p.x > 8*T && p.x < 11*T) thinkOnce('wires', "Sparky wires. Only cross when dey stop sparking.", 180);
+  placeThoughts();
 
-  if (updatePickups()) return;
+  if (collectPickups()) return;
+  updateFeedersAndKibble();
+  checkEscape();
 }
 
-function updatePickups(){
-  const p = player;
+// Tutorial thoughts Lyra has the first time she stands somewhere.
+const PLACE_THOUGHTS = [
+  { room:'hall', key:'hallStuck', when: p => p.ground && p.y > 150 && p.x < 9*T && p.x > 6*T && !story.gateOpen.K,
+    text:"Stairs too tall from dis side. But dat box looks pushable." },
+  { room:'landing', key:'gateK', when: p => p.x > 15*T && !story.gateOpen.K,
+    text:"Won't budge. It haz a little yellow light. Like... a light switch?" },
+  { room:'kitchen', key:'feeder', when: p => feeders.length && p.x < 8*T && p.x > 5*T,
+    text:"Da Feed-O-Matic. Only gives breakfast at 7am. Unless I persuade it. (SWAT it.)" },
+  { room:'kitchen', key:'hobSeen', when: p => p.y < 150 && p.x > 12*T,
+    text:"Dat hob keeps turning on. Time it right. (Walk across when the flames are off.)" },
+  { room:'office', key:'wires', when: p => p.y > 150 && p.x > 8*T && p.x < 11*T,
+    text:"Sparky wires. Only cross when dey stop sparking.", dur:180 },
+];
+function placeThoughts(){
+  for (const pt of PLACE_THOUGHTS)
+    if (pt.room === cur.id && pt.when(player)) thinkOnce(pt.key, pt.text, pt.dur);
+}
 
-  // fish & items
+// Returns true on the catnip frame, which ends the frame there.
+function collectPickups(){
+  const p = player;
   for (const f of fishes) {
     if (!f.got && rectOv(p.x, p.y, p.w, p.h, f)) {
       f.got = true; fishGot++; SFX.fish(); puff(f.x + 5, f.y + 2, 8, '#8fd3ff', .8);
@@ -1000,8 +1051,11 @@ function updatePickups(){
       return true;
     }
   }
+  return false;
+}
 
-  // feeding robot & kibble
+function updateFeedersAndKibble(){
+  const p = player;
   for (const fd of feeders) { if (fd.cool > 0) fd.cool--; if (fd.shake > 0) fd.shake--; }
   for (const k of kibbles) {
     k.vy = Math.min(MAXF, k.vy + GRAV);
@@ -1015,13 +1069,14 @@ function updatePickups(){
       if (deaths > 0) { deaths--; } else thinkOnce('full', "Already haz nine lives. Eating it anyway.", 160);
     }
   }
+}
 
-  // the window
-  if (state === 'play' && p.state === 'normal' && p.ground) {
-    const c = tile(Math.floor((p.x + p.w/2) / T), Math.floor((p.y + p.h/2) / T));
-    if (c === 'W' && story.windowOpen && story.netDown) { state = 'exit'; exitT = 45; meow(); }
-  }
-  return false;
+// Standing in the open study window with the net down wins the game.
+function checkEscape(){
+  const p = player;
+  if (state !== 'play' || p.state !== 'normal' || !p.ground) return;
+  const c = tile(Math.floor((p.x + p.w/2) / T), Math.floor((p.y + p.h/2) / T));
+  if (c === 'W' && story.windowOpen && story.netDown) { state = 'exit'; exitT = 45; meow(); }
 }
 
 function update(){
