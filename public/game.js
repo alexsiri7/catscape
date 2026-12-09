@@ -152,24 +152,24 @@ const roomAt = (gx, gy) => ROOM_IDS.find(id => ROOMS[id].gx === gx && ROOMS[id].
 const STEPS = [
   { key:'Y', room:'bathroom', ready: () => true, done: () => heldOpen('Y'),
     where: "Dat blue plate in da bathroom, left of mah bedroom. Sumthin heavy has to sit on it." },
-  { key:'X', room:'kitchen', ready: () => true, done: () => hasZoomies || heldOpen('X'),
+  { key:'X', room:'kitchen', ready: () => true, done: () => story.hasZoomies || heldOpen('X'),
     where: "Sumthin smells AMAZING in da kitchen, downstairs on da left. Behind a red gate." },
-  { key:'catnip', room:'kitchen', ready: () => gateOpen.X, done: () => hasZoomies,
+  { key:'catnip', room:'kitchen', ready: () => story.gateOpen.X, done: () => story.hasZoomies,
     where: "Da red gate in da kitchen iz open. Da amazing smell iz in dere!" },
-  { key:'K', room:'living', ready: () => hasZoomies, done: () => gateOpen.K,
+  { key:'K', room:'living', ready: () => story.hasZoomies, done: () => story.gateOpen.K,
     where: "Dat light switch in da living room, downstairs on da right. Zoomies: ready." },
-  { key:'heat', room:'office', ready: () => hasZoomies && heldOpen('Y'), done: () => heatingOn || windowOpen,
+  { key:'heat', room:'office', ready: () => story.hasZoomies && heldOpen('Y'), done: () => story.heatingOn || story.windowOpen,
     where: "Hooman's office iz through da gap, top right of da living room. Da THERMOSTAT iz in dere." },
-  { key:'valve', room:'study', ready: () => gateOpen.K, done: () => valveOpen || windowOpen,
+  { key:'valve', room:'study', ready: () => story.gateOpen.K, done: () => story.valveOpen || story.windowOpen,
     where: "Da study iz past da landing gate. Dat radiator by da door haz a valve..." },
-  { key:'window', room:'study', ready: () => valveOpen && heatingOn, done: () => windowOpen,
+  { key:'window', room:'study', ready: () => story.valveOpen && story.heatingOn, done: () => story.windowOpen,
     where: "Radiator iz toasty. Now wait in da study for hooman to get sweaty..." },
-  { key:'net', room:'study', ready: () => windowOpen, done: () => netDown,
+  { key:'net', room:'study', ready: () => story.windowOpen, done: () => story.netDown,
     where: "Hooman opened da study window! Bap da mosquito net until it falls!" },
-  { key:'out', room:'study', ready: () => netDown, done: () => false,
+  { key:'out', room:'study', ready: () => story.netDown, done: () => false,
     where: "Da net iz down. Up on da study window seat and OUT! (Zoomies help.)" },
 ];
-function heldOpen(g){ return gateOpen[g] && ROOM_IDS.some(id => world[id].plates.some(pl => pl.g === g && pl.held)); }
+function heldOpen(g){ return story.gateOpen[g] && ROOM_IDS.some(id => world[id].plates.some(pl => pl.g === g && pl.held)); }
 function nextStep(){ return STEPS.find(s => !s.done() && s.ready()) || STEPS[STEPS.length - 1]; }
 
 // Lyra's next-step thought for the room she is in, and the room it points to
@@ -183,29 +183,29 @@ function hintFor(id){
       if (heldOpen('Y')) return go;
       return here("Da bath iz full of WATER. *shudder* Dat blue plate over dere... and dat laundry basket could be a stepping stone.");
     case 'bedroom':
-      if (birdState === 'perched') return here("BIRB. Dere iz a birb. (Move left or right to go.)");
+      if (story.birdState === 'perched') return here("BIRB. Dere iz a birb. (Move left or right to go.)");
       return go;
     case 'landing':
     case 'hall':
       return go;
     case 'kitchen':
-      if (hasZoomies) return go;
-      if (gateOpen.X) return here("Gate iz open. Da amazing smell iz in dere.");
+      if (story.hasZoomies) return go;
+      if (story.gateOpen.X) return here("Gate iz open. Da amazing smell iz in dere.");
       if (seen.has('plateX')) return here("Gate opens when sumthin heavy sits on da red plates. What iz heavy... and knockable... (Careful: dat hob gets HOT.)");
       return here("Sumthin smells AMAZING behind dat red gate. Dem red plates look sus. (Careful: dat hob gets HOT.)");
     case 'living':
-      if (!hasZoomies) return { text: "Dat switch iz waaay too high. I need da zoomies. Sumthin in da kitchen smells... zoomy. And I am NOT touching da Roomba.", room: 'kitchen' };
-      if (gateOpen.K) return go;
+      if (!story.hasZoomies) return { text: "Dat switch iz waaay too high. I need da zoomies. Sumthin in da kitchen smells... zoomy. And I am NOT touching da Roomba.", room: 'kitchen' };
+      if (story.gateOpen.K) return go;
       return here("From da end of da sofa: jump, den JUMP again in da air to grab da tall cabinet. Den bap da switch. Avoid da Roomba.");
     case 'office':
-      if (!gateOpen.Y) return { text: "A blue gate. Blue like... dat plate in da bathroom, next to mah bedroom.", room: 'bathroom' };
-      if (heatingOn) return go;
+      if (!story.gateOpen.Y) return { text: "A blue gate. Blue like... dat plate in da bathroom, next to mah bedroom.", room: 'bathroom' };
+      if (story.heatingOn) return go;
       return here("Da THERMOSTAT iz on da wall, up top. Climb da cabinet and bookcase. Watch da wires and da cactus. Da fan can be bapped off.");
     case 'study':
-      if (netDown) return here("Da net iz down. Up on da window seat and OUT! (Zoomies help.)");
-      if (windowOpen) return here("Hooman opened da window! But dere's a mosquito net. Bap it until it falls!");
-      if (valveOpen && heatingOn) return here("Radiator iz toasty. Now wait for hooman to get sweaty...");
-      if (valveOpen) return { text: "Valve iz open but da radiator iz cold. Da heating iz off. Hooman keeps da thermostat in da office.", room: 'office' };
+      if (story.netDown) return here("Da net iz down. Up on da window seat and OUT! (Zoomies help.)");
+      if (story.windowOpen) return here("Hooman opened da window! But dere's a mosquito net. Bap it until it falls!");
+      if (story.valveOpen && story.heatingOn) return here("Radiator iz toasty. Now wait for hooman to get sweaty...");
+      if (story.valveOpen) return { text: "Valve iz open but da radiator iz cold. Da heating iz off. Hooman keeps da thermostat in da office.", room: 'office' };
       return here("Hooman opens da window when it gets hot in here. Dat radiator by da door haz a valve...");
   }
   return { text: '', room: id };
@@ -213,17 +213,25 @@ function hintFor(id){
 
 /* ---------- World ---------- */
 let state = 'title', world, cur, grid, player, objs, roombas, fishes, plates, levers, feeders, kibbles, fans;
-let gateOpen = { X:false, Y:false, K:false }, gateAnim = { X:0, Y:0, K:0 };
-let leverOn = false, hasZoomies = false;
+let story = newStory(), anim = newAnim();
 let fishTotal = 0, fishGot = 0, deaths = 0;
 let frame = 0, cardT = 0, deadT = 0, exitT = 0, winT = 0, fadeT = 0;
-let thoughts = [], seen = new Set(), birdState = 'gone', birdT = 0;
-let heatingOn = false, valveOpen = false, heat = 0, windowOpen = false, winAnim = 0, netHits = 0, netDown = false, netFall = 0, netShake = 0;
+let thoughts = [], seen = new Set();
 let deathMsg = '', winCatY = 118;
 let hintMask = '', hintPending = null, idleT = 0, idleSeen = new Set(), lastAutoF = -1e9, lastAutoText = '', autoCount = {};
 let particles = [];
 
 fishTotal = ROOM_IDS.reduce((n, id) => n + ROOMS[id].map.join('').split('f').length - 1, 0);
+
+// The escape rules: everything gameplay and hints decide on. Presentation lives in anim.
+function newStory(){
+  return { gateOpen:{ X:false, Y:false, K:false }, leverOn:false, hasZoomies:false,
+           heatingOn:false, valveOpen:false, heat:0, windowOpen:false, netHits:0, netDown:false,
+           birdState:'perched', birdT:0 };
+}
+function newAnim(){
+  return { gates:{ X:0, Y:0, K:0 }, win:0, netFall:0, netShake:0 };
+}
 
 function newPlayer(){
   return { x:0, y:0, w:12, h:10, vx:0, vy:0, facing:1, ground:true, state:'normal',
@@ -269,7 +277,7 @@ function enterRoom(id, px, py, facing){
   cur.entry = { x:px, y:py, facing };
   particles = []; fadeT = 16;
   updatePlates(true);
-  for (const g in gateAnim) gateAnim[g] = gateOpen[g] ? 1 : 0;
+  for (const g in anim.gates) anim.gates[g] = story.gateOpen[g] ? 1 : 0;
   const first = !cur.visited; cur.visited = true;
   roomThought(id, first);
   if (first && hintFor(id).room === id) hintPending = 'entry';
@@ -287,12 +295,11 @@ function resetRoom(){
 function newGame(){
   world = {};
   for (const id of ROOM_IDS) world[id] = parseRoom(id);
-  gateOpen = { X:false, Y:false, K:false }; leverOn = false; hasZoomies = false;
-  heatingOn = false; valveOpen = false; heat = 0; windowOpen = false; winAnim = 0; netHits = 0; netDown = false; netFall = 0; netShake = 0;
+  story = newStory(); anim = newAnim();
   fishGot = 0; deaths = 0; thoughts = []; seen = new Set();
   player = newPlayer();
   const s = world.bedroom.start;
-  state = 'play'; birdState = 'perched'; birdT = 0;
+  state = 'play';
   enterRoom('bedroom', s.x, s.y, 1);
   resetHints();
   fadeT = 30;
@@ -338,18 +345,18 @@ function updateHints(){
 }
 function roomThought(id, first){
   if (id === 'landing') {
-    if (gateOpen.K) thinkOnce('landingOpen', "Da gate iz open! Study iz RIGHT DERE.");
+    if (story.gateOpen.K) thinkOnce('landingOpen', "Da gate iz open! Study iz RIGHT DERE.");
     else if (first) think("Da landing. Study iz past dat baby gate... which iz closed. HOOMANS.");
   } else if (id === 'hall' && first) think("Downstairs. Kitchen dat way, living room dis way.");
   else if (id === 'kitchen') {
     if (first) think("Sniff sniff. Da kitchen. Mah favourite room.");
   } else if (id === 'living') {
-    if (hasZoomies) thinkOnce('livingZ', "Now, wif dese zoomies... dat switch iz MINE.");
+    if (story.hasZoomies) thinkOnce('livingZ', "Now, wif dese zoomies... dat switch iz MINE.");
     else if (first) think("Da Roomba. Mah ancient nemesis. And a light switch, waaay up high.");
   } else if (id === 'study' && first) think("Hooman iz on da couch. Da big window iz closed. Hmm. How do I make hooman open it...");
   else if (id === 'bathroom' && first) think("Da bathroom. Everyfing smells like soap. Ew.");
   else if (id === 'office') {
-    if (!gateOpen.Y) thinkOnce('officeGate', "Hooman's office! ...behind a blue gate. Blue like dat plate in da bathroom.");
+    if (!story.gateOpen.Y) thinkOnce('officeGate', "Hooman's office! ...behind a blue gate. Blue like dat plate in da bathroom.");
     else thinkOnce('officeIn', "Hooman's office. Wires, a cactus, a fan... and da THERMOSTAT, up on da wall.");
   }
 }
@@ -507,7 +514,7 @@ function tile(tx, ty){
 }
 function solidAt(tx, ty){
   const c = tile(tx, ty);
-  return SOLID.has(c) || (isGate(c) && !gateOpen[c]);
+  return SOLID.has(c) || (isGate(c) && !story.gateOpen[c]);
 }
 function hitSolid(x, y, w, h){
   for (let ty = Math.floor(y/T); ty <= Math.floor((y+h-0.001)/T); ty++)
@@ -642,9 +649,9 @@ function doPaw(){
   }
   for (const lv of levers) {
     if (rectOv(r.x, r.y, r.w, r.h, { x:lv.tx*T+4, y:lv.ty*T+2, w:8, h:12 })) {
-      leverOn = !leverOn; SFX.click(); hit = true;
+      story.leverOn = !story.leverOn; SFX.click(); hit = true;
       puff(lv.tx*T+8, lv.ty*T+6, 5, '#ffd35a', .6);
-      thinkNow(leverOn ? "Click! Sumthin went clunk upstairs. Da yellow gate on da landing?" : "Click. Sumthin clunked upstairs again.");
+      thinkNow(story.leverOn ? "Click! Sumthin went clunk upstairs. Da yellow gate on da landing?" : "Click. Sumthin clunked upstairs again.");
     }
   }
   for (const fd of feeders) {
@@ -663,16 +670,16 @@ function doPaw(){
   const tilesIn = ch => { const out = []; for (let ty = 0; ty < grid.length; ty++) for (let tx = 0; tx < grid[0].length; tx++) if (grid[ty][tx] === ch) out.push([tx, ty]); return out; };
   for (const [tx, ty] of tilesIn('Z')) {
     if (rectOv(r.x, r.y, r.w, r.h, { x:tx*T+3, y:ty*T+2, w:10, h:12 })) {
-      hit = true; heatingOn = !heatingOn; SFX.click();
+      hit = true; story.heatingOn = !story.heatingOn; SFX.click();
       puff(tx*T+8, ty*T+8, 6, '#ffb040', .6);
-      thinkNow(heatingOn ? "Heating: ON. Hooman hates it when I do dat. Heh." : "Heating: off again. Hmm, maybe not.");
+      thinkNow(story.heatingOn ? "Heating: ON. Hooman hates it when I do dat. Heh." : "Heating: off again. Hmm, maybe not.");
     }
   }
   for (const [tx, ty] of tilesIn('R')) {
     if (rectOv(r.x, r.y, r.w, r.h, { x:tx*T+22, y:ty*T+14, w:12, h:14 })) {
-      hit = true; valveOpen = !valveOpen; SFX.click();
-      if (!valveOpen) thinkNow("Valve closed. Radiator going cold.");
-      else if (heatingOn) thinkNow("Tssssss. Da radiator iz heating up. Hooman iz gonna get TOASTY.");
+      hit = true; story.valveOpen = !story.valveOpen; SFX.click();
+      if (!story.valveOpen) thinkNow("Valve closed. Radiator going cold.");
+      else if (story.heatingOn) thinkNow("Tssssss. Da radiator iz heating up. Hooman iz gonna get TOASTY.");
       else thinkNow("Valve iz open... but da radiator iz still cold. Da heating must be off. Hooman keeps da thermostat in da office.");
     }
   }
@@ -685,12 +692,12 @@ function doPaw(){
   for (const [tx, ty] of tilesIn('W')) {
     if (rectOv(r.x, r.y, r.w, r.h, { x:tx*T-6, y:ty*T-10, w:28, h:26 })) {
       hit = true;
-      if (!windowOpen) { SFX.tink(); thinkOnce('glass', "Glass. Can't bap through glass. Hooman has to open it.", 200); }
-      else if (!netDown) {
-        netHits++; netShake = 12; SFX.thunk();
-        if (netHits >= 5) { netDown = true; netFall = 1; SFX.dispense(); thinkNow("DA NET IZ DOWN! Freedom iz RIGHT DERE!"); }
-        else if (netHits === 1) thinkNow("Bap.", 90);
-        else if (netHits === 3) thinkNow("It's loosening! Bap bap bap!", 120);
+      if (!story.windowOpen) { SFX.tink(); thinkOnce('glass', "Glass. Can't bap through glass. Hooman has to open it.", 200); }
+      else if (!story.netDown) {
+        story.netHits++; anim.netShake = 12; SFX.thunk();
+        if (story.netHits >= 5) { story.netDown = true; anim.netFall = 1; SFX.dispense(); thinkNow("DA NET IZ DOWN! Freedom iz RIGHT DERE!"); }
+        else if (story.netHits === 1) thinkNow("Bap.", 90);
+        else if (story.netHits === 3) thinkNow("It's loosening! Bap bap bap!", 120);
       }
     }
   }
@@ -709,9 +716,9 @@ function gateBlocked(g){
   return false;
 }
 function setGate(g, open, silent){
-  if (open === gateOpen[g]) return;
+  if (open === story.gateOpen[g]) return;
   if (!open && gateBlocked(g)) return;
-  gateOpen[g] = open;
+  story.gateOpen[g] = open;
   if (!silent && grid.some(row => row.includes(g))) SFX.gate();
 }
 function updatePlates(silent){
@@ -731,7 +738,7 @@ function updatePlates(silent){
     want[pl.g] = want[pl.g] || pl.down;
   }
   for (const g in want) setGate(g, want[g], silent);
-  setGate('K', leverOn, silent);
+  setGate('K', story.leverOn, silent);
 }
 
 const DEATH = {
@@ -769,23 +776,27 @@ function hazardAt(p){
   return null;
 }
 
-function updateStudy(){
-  if (valveOpen && heatingOn) heat = Math.min(900, heat + 1); else heat = Math.max(0, heat - 1);
-  if (netShake > 0) netShake--;
-  if (netFall > 0 && netFall < 60) netFall++;
-  if (windowOpen && winAnim < 1) winAnim = Math.min(1, winAnim + 0.04);
+function updateHeat(){
+  if (story.valveOpen && story.heatingOn) story.heat = Math.min(900, story.heat + 1); else story.heat = Math.max(0, story.heat - 1);
+}
+function tickStudyAnim(){
+  if (anim.netShake > 0) anim.netShake--;
+  if (anim.netFall > 0 && anim.netFall < 60) anim.netFall++;
+  if (story.windowOpen && anim.win < 1) anim.win = Math.min(1, anim.win + 0.04);
+}
+function updateHooman(){
   const h = cur.human;
   if (!h) return;
   h.t++;
-  if (h.state === 'sit' && heat > 200 && !windowOpen) { h.state = 'hot'; thinkOnce('hot', "Hooman iz getting sweaty. Heh heh heh."); }
+  if (h.state === 'sit' && story.heat > 200 && !story.windowOpen) { h.state = 'hot'; thinkOnce('hot', "Hooman iz getting sweaty. Heh heh heh."); }
   else if (h.state === 'hot') {
-    if (heat < 100) h.state = 'sit';
-    else if (heat > 480) { h.state = 'walk'; SFX.sigh(); thinkNow("Hooman iz getting up... GO HOOMAN GO."); }
+    if (story.heat < 100) h.state = 'sit';
+    else if (story.heat > 480) { h.state = 'walk'; SFX.sigh(); thinkNow("Hooman iz getting up... GO HOOMAN GO."); }
   } else if (h.state === 'walk') {
     h.x += 0.45;
     if (h.x >= h.tx) { h.x = h.tx; h.state = 'open'; h.t = 0; }
   } else if (h.state === 'open') {
-    if (h.t === 35) { windowOpen = true; SFX.gate(); thinkNow("HOOMAN OPENED DA WINDOW! ...but dere iz a mosquito net. Must... bap... net."); }
+    if (h.t === 35) { story.windowOpen = true; SFX.gate(); thinkNow("HOOMAN OPENED DA WINDOW! ...but dere iz a mosquito net. Must... bap... net."); }
     if (h.t > 75) h.state = 'back';
   } else if (h.state === 'back') {
     h.x -= 0.45;
@@ -806,14 +817,14 @@ function goDoor(d){
 }
 
 function updateBird(){
-  if (birdState === 'perched') {
-    birdT++;
-    if (cur.id === 'bedroom' && birdT % 150 === 30) SFX.chirp();
-    if (cur.id === 'bedroom' && birdT % 150 === 75) SFX.chatter();
-    if (held.left || held.right || pressed.has('jump')) { birdState = 'flying'; birdT = 0; SFX.flap(); }
-  } else if (birdState === 'flying') {
-    if (++birdT > 70) {
-      birdState = 'gone';
+  if (story.birdState === 'perched') {
+    story.birdT++;
+    if (cur.id === 'bedroom' && story.birdT % 150 === 30) SFX.chirp();
+    if (cur.id === 'bedroom' && story.birdT % 150 === 75) SFX.chatter();
+    if (held.left || held.right || pressed.has('jump')) { story.birdState = 'flying'; story.birdT = 0; SFX.flap(); }
+  } else if (story.birdState === 'flying') {
+    if (++story.birdT > 70) {
+      story.birdState = 'gone';
       thinkNow("NOOO. Birb flew away. RUDE.", 170);
       think("Da study haz da big window. Hooman sits in dere. If I get hooman to open it... birb iz MINE. Study iz to da right, past da landing.", 360);
       think("(JUMP at tall furniture to grab the edge, then JUMP again to climb.)", 330);
@@ -860,8 +871,8 @@ function updatePlayerState(dir){
     if (p.jumpBuf > 0) {
       if (p.coyote > 0) {
         p.vy = JUMPV; p.jumpBuf = 0; p.coyote = 0; p.ground = false; SFX.jump();
-        if (cur.id === 'living' && !hasZoomies && p.x > 12*T) thinkOnce('tooHigh', "Too high. I need sum serious zoomies for dat.");
-      } else if (hasZoomies && !p.dbl) {
+        if (cur.id === 'living' && !story.hasZoomies && p.x > 12*T) thinkOnce('tooHigh', "Too high. I need sum serious zoomies for dat.");
+      } else if (story.hasZoomies && !p.dbl) {
         p.vy = JUMPV; p.jumpBuf = 0; p.dbl = true; SFX.djump();
         puff(p.x + 6, p.y + p.h, 8, '#9dffb0', .8);
       }
@@ -890,9 +901,9 @@ function updatePlayerState(dir){
       }
     }
     if (p.pushing) thinkOnce('push', "Boxes. Best fing hoomans ever made.", 150);
-    if (cur.id === 'hall' && p.ground && p.y > 150 && p.x < 9*T && p.x > 6*T && !gateOpen.K)
+    if (cur.id === 'hall' && p.ground && p.y > 150 && p.x < 9*T && p.x > 6*T && !story.gateOpen.K)
       thinkOnce('hallStuck', "Stairs too tall from dis side. But dat box looks pushable.");
-    if (cur.id === 'landing' && p.x > 15*T && !gateOpen.K) thinkOnce('gateK', "Won't budge. It haz a little yellow light. Like... a light switch?");
+    if (cur.id === 'landing' && p.x > 15*T && !story.gateOpen.K) thinkOnce('gateK', "Won't budge. It haz a little yellow light. Like... a light switch?");
     if (cur.id === 'kitchen' && feeders.length && p.x < 8*T && p.x > 5*T) thinkOnce('feeder', "Da Feed-O-Matic. Only gives breakfast at 7am. Unless I persuade it. (SWAT it.)");
 
     // walking off the edge of the screen into the next room
@@ -957,7 +968,9 @@ function updatePlay(){
   updateRoombaAI();
 
   updatePlates(false);
-  updateStudy();
+  updateHeat();
+  tickStudyAnim();
+  updateHooman();
   if (p.state === 'normal' || p.state === 'hang') { const hz = hazardAt(p); if (hz) { die(hz); return; } }
   if (cur.id === 'kitchen' && p.y < 150 && p.x > 12*T) thinkOnce('hobSeen', "Dat hob keeps turning on. Time it right. (Walk across when the flames are off.)");
   if (cur.id === 'office' && p.y > 150 && p.x > 8*T && p.x < 11*T) thinkOnce('wires', "Sparky wires. Only cross when dey stop sparking.", 180);
@@ -976,7 +989,7 @@ function updatePickups(){
   }
   for (const it of cur.items) {
     if (!it.got && rectOv(p.x, p.y, p.w, p.h, it)) {
-      it.got = true; hasZoomies = true; SFX.win(); meow();
+      it.got = true; story.hasZoomies = true; SFX.win(); meow();
       puff(it.x + 3, it.y + 3, 20, '#9dffb0', 1.2);
       thinkNow("CATNIP!! I feel... ZOOOOMY. (Press JUMP again in mid-air to double jump.)", 420);
       return true;
@@ -1001,14 +1014,14 @@ function updatePickups(){
   // the window
   if (state === 'play' && p.state === 'normal' && p.ground) {
     const c = tile(Math.floor((p.x + p.w/2) / T), Math.floor((p.y + p.h/2) / T));
-    if (c === 'W' && windowOpen && netDown) { state = 'exit'; exitT = 45; meow(); }
+    if (c === 'W' && story.windowOpen && story.netDown) { state = 'exit'; exitT = 45; meow(); }
   }
   return false;
 }
 
 function update(){
   frame++;
-  for (const g of ['X','Y','K']) gateAnim[g] += ((gateOpen[g] ? 1 : 0) - gateAnim[g]) * 0.2;
+  for (const g of ['X','Y','K']) anim.gates[g] += ((story.gateOpen[g] ? 1 : 0) - anim.gates[g]) * 0.2;
   if (fadeT > 0) fadeT--;
   if (thoughts.length && state !== 'title' && state !== 'win') {
     const th = thoughts[0];
@@ -1183,7 +1196,7 @@ function drawWindow(x, y){
   ctx.fillStyle = '#5a3a2a'; ctx.fillRect(gx-6, gy-4, gw+12, 2);
 }
 function drawGate(tx, ty, g){
-  const x = tx*T, y = ty*T, a = gateAnim[g];
+  const x = tx*T, y = ty*T, a = anim.gates[g];
   ctx.fillStyle = '#cfc8b8'; ctx.fillRect(x+1, y, 2, T); ctx.fillRect(x+13, y, 2, T);
   const bh = Math.round(T * (1 - a));
   if (bh > 0) {
@@ -1192,7 +1205,7 @@ function drawGate(tx, ty, g){
     ctx.fillRect(x+3, y+1, 10, 1);
     if (bh > 3) ctx.fillRect(x+3, y+bh-2, 10, 1);
   }
-  ctx.fillStyle = gateOpen[g] ? '#5cff8a' : GATE_COL[g];
+  ctx.fillStyle = story.gateOpen[g] ? '#5cff8a' : GATE_COL[g];
   ctx.fillRect(x+1, y+2, 2, 2);
 }
 function drawPlate(pl){
@@ -1204,8 +1217,8 @@ function drawLever(lv){
   const x = lv.tx*T, y = lv.ty*T;
   ctx.fillStyle = '#e8e0d0'; ctx.fillRect(x+5, y+3, 6, 10);
   ctx.fillStyle = '#b8b0a0'; ctx.fillRect(x+5, y+12, 6, 1);
-  ctx.fillStyle = leverOn ? '#5cff8a' : '#8a8378'; ctx.fillRect(x+7, leverOn ? y+4 : y+8, 2, 4);
-  if (!leverOn && (frame >> 5) & 1) { ctx.fillStyle = GATE_COL.K; ctx.fillRect(x+7, y+1, 2, 1); }
+  ctx.fillStyle = story.leverOn ? '#5cff8a' : '#8a8378'; ctx.fillRect(x+7, story.leverOn ? y+4 : y+8, 2, 4);
+  if (!story.leverOn && (frame >> 5) & 1) { ctx.fillStyle = GATE_COL.K; ctx.fillRect(x+7, y+1, 2, 1); }
 }
 function drawBox(o){
   const x = Math.round(o.x), y = Math.round(o.y);
@@ -1311,9 +1324,9 @@ const BIRD3 = ["..bbbk.", ".bbbbbo", "..bb...", ".b..b..", "b....b."];
 const BIRD_PAL = { b:'#6b8fd8', k:'#101018', o:'#ffb040', y:'#ffb040' };
 function birdPos(){
   // bird perched on the outside sill of the bedroom window, then flies off
-  if (birdState === 'gone') return null;
-  if (birdState === 'perched') return { x:109 + ((birdT >> 6) % 3 === 2 ? 1 : 0), y:130 + ((birdT >> 4) % 4 === 0 ? -1 : 0), spr:BIRD1, flip:(birdT >> 7) % 2 === 1 };
-  { const k = birdT; return { x:109 + k * 0.9, y:130 - k * 0.8 - Math.sin(k/3)*1.5, spr:(k >> 2) & 1 ? BIRD2 : BIRD3, flip:false }; }
+  if (story.birdState === 'gone') return null;
+  if (story.birdState === 'perched') return { x:109 + ((story.birdT >> 6) % 3 === 2 ? 1 : 0), y:130 + ((story.birdT >> 4) % 4 === 0 ? -1 : 0), spr:BIRD1, flip:(story.birdT >> 7) % 2 === 1 };
+  { const k = story.birdT; return { x:109 + k * 0.9, y:130 - k * 0.8 - Math.sin(k/3)*1.5, spr:(k >> 2) & 1 ? BIRD2 : BIRD3, flip:false }; }
   return null;
 }
 function drawBedroomWindow(x, y){
@@ -1418,16 +1431,16 @@ function drawHazards(){
       } else if (c === 'Z') {   // thermostat
         f('#e8e0d0', 4, 3, 8, 11); f('#b8b0a0', 4, 13, 8, 1);
         f('#20243a', 5, 5, 6, 4);
-        if (heatingOn) { f('#ffb040', 7, 6, 2, 2); f('#ff6b3a', 7, 7, 2, 1); } else { f('#3a4058', 6, 7, 4, 1); }
+        if (story.heatingOn) { f('#ffb040', 7, 6, 2, 2); f('#ff6b3a', 7, 7, 2, 1); } else { f('#3a4058', 6, 7, 4, 1); }
         f('#8a8378', 7, 10, 2, 2);
-        if (!heatingOn && (frame >> 5) & 1) f('#ff6b3a', 11, 3, 1, 1);
+        if (!story.heatingOn && (frame >> 5) & 1) f('#ff6b3a', 11, 3, 1, 1);
       } else if (c === 'R') {   // radiator with valve
-        const hot = valveOpen && heatingOn;
+        const hot = story.valveOpen && story.heatingOn;
         f('#8a8f98', 1, 30, 2, 2); f('#8a8f98', 21, 30, 2, 2);
         for (let i = 0; i < 7; i++) { f(hot ? '#ffc8a0' : '#e6e9ee', 1 + i*3, 8, 2, 22); f(hot ? '#e89a70' : '#b9bfc8', 1 + i*3, 8, 1, 22); }
         f(hot ? '#d8845a' : '#a0a6b0', 1, 12, 21, 1); f(hot ? '#d8845a' : '#a0a6b0', 1, 26, 21, 1);
         f('#8a8f98', 22, 24, 6, 2); f('#8a8f98', 27, 24, 2, 8);
-        f(valveOpen ? '#6bffb0' : '#ff6b6b', 24, 19, 5, 3); f('#5a5f68', 26, 22, 1, 2);
+        f(story.valveOpen ? '#6bffb0' : '#ff6b6b', 24, 19, 5, 3); f('#5a5f68', 26, 22, 1, 2);
         if (hot) for (let i = 0; i < 5; i++) { ctx.fillStyle = 'rgba(255,190,140,.5)'; ctx.fillRect(x + 3 + i*4 + Math.round(Math.sin((frame + i*9) / 6)), y + 6 - ((frame + i*7) % 14), 1, 2); }
       }
     }
@@ -1455,26 +1468,26 @@ function drawStudyWindow(x, y){
   // upper sash
   ctx.fillStyle = 'rgba(210,230,255,.22)'; ctx.fillRect(gx+2, gy+2, gw-4, 13);
   // lower sash slides up when the hooman opens it
-  const slide = Math.round(winAnim * 13);
+  const slide = Math.round(anim.win * 13);
   ctx.fillStyle = '#e9dfcc'; ctx.fillRect(gx, mid - slide, gw, 2);
-  if (winAnim < 1) {
+  if (anim.win < 1) {
     ctx.fillStyle = 'rgba(210,230,255,.28)'; ctx.fillRect(gx+2, mid + 2 - slide, gw-4, 13);
     ctx.fillStyle = 'rgba(255,255,255,.45)'; ctx.fillRect(gx+5, mid + 5 - slide, 1, 5); ctx.fillRect(gx+6, mid + 4 - slide, 1, 2);
   }
   ctx.fillStyle = '#e9dfcc'; ctx.fillRect(gx+13, gy, 2, 15 - slide);
   // mosquito net over the opening
-  if (windowOpen && !netDown) {
-    const sx = netShake ? ((netShake >> 1) % 2 ? 1 : -1) : 0;
+  if (story.windowOpen && !story.netDown) {
+    const sx = anim.netShake ? ((anim.netShake >> 1) % 2 ? 1 : -1) : 0;
     ctx.fillStyle = 'rgba(190,195,205,.55)';
     for (let i = 2; i < gw - 2; i += 2) ctx.fillRect(gx + i + sx, mid + 2, 1, 13);
     for (let j = 2; j < 15; j += 2) ctx.fillRect(gx + 2 + sx, mid + j, gw - 4, 1);
     ctx.fillStyle = '#8a8f98'; ctx.fillRect(gx + 2 + sx, mid + 2, gw - 4, 1);
-    for (let k = 0; k < netHits; k++) { ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(gx + 6 + k*4 + sx, mid + 6 + (k % 2) * 4, 3, 2); }
+    for (let k = 0; k < story.netHits; k++) { ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(gx + 6 + k*4 + sx, mid + 6 + (k % 2) * 4, 3, 2); }
   }
-  if (netFall > 0 && netFall < 60) {
-    ctx.globalAlpha = 1 - netFall / 60;
+  if (anim.netFall > 0 && anim.netFall < 60) {
+    ctx.globalAlpha = 1 - anim.netFall / 60;
     ctx.fillStyle = 'rgba(190,195,205,.8)';
-    for (let i = 0; i < 12; i++) ctx.fillRect(gx + 2 + i*2, mid + netFall * 1.2 + (i % 3), 1, 10);
+    for (let i = 0; i < 12; i++) ctx.fillRect(gx + 2 + i*2, mid + anim.netFall * 1.2 + (i % 3), 1, 10);
     ctx.globalAlpha = 1;
   }
   ctx.fillStyle = '#e9dfcc'; ctx.fillRect(gx, gy+gh-2, gw, 2);
@@ -1594,7 +1607,7 @@ function drawMinimap(x0, y0){
 function drawHUD(){
   ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(0, 0, W, 13);
   text(cur.def.name, 4, 10, '#f1e7da');
-  if (hasZoomies) drawSprite(CATNIP, CATNIP_PAL, 138, 3);
+  if (story.hasZoomies) drawSprite(CATNIP, CATNIP_PAL, 138, 3);
   drawMinimap(152, 1);
   drawSprite(FISH, FISH_PAL, 216, 4);
   text(`${fishGot}/${fishTotal}`, 228, 10, '#8fd3ff');
@@ -1761,10 +1774,10 @@ if (globalThis.__CATSCAPE_TEST__) {
     update, render, press, release, newGame, enterRoom, ROOM_IDS,
     get state(){ return state; }, get player(){ return player; }, get cur(){ return cur; },
     get frame(){ return frame; },
-    get objs(){ return objs; }, get gateOpen(){ return gateOpen; }, get thoughts(){ return thoughts; },
+    get objs(){ return objs; }, get gateOpen(){ return story.gateOpen; }, get thoughts(){ return thoughts; },
     get hint(){ return { ...hintFor(cur.id), step: nextStep().key, auto: { ...autoCount }, idleT }; },
-    get deaths(){ return deaths; }, get story(){ return { heatingOn, valveOpen, heat, windowOpen, netHits, netDown, human: cur && cur.human && cur.human.state }; },
-    cheat: { zoomies(){ hasZoomies = true; }, gate(g, v){ gateOpen[g] = v; }, heating(v){ heatingOn = v; } },
+    get deaths(){ return deaths; }, get story(){ return story; },
+    cheat: { zoomies(){ story.hasZoomies = true; }, gate(g, v){ story.gateOpen[g] = v; }, heating(v){ story.heatingOn = v; } },
   }));
   return;
 }
