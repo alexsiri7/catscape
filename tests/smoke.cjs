@@ -50,11 +50,15 @@ vm.runInThisContext(src);
 const t = globalThis.__CATSCAPE_TEST__;
 
 const fire = (target, ev, detail = {}) => (target.listeners[ev] || []).forEach(fn => fn(detail));
-const step = (n = 1) => { for (let i = 0; i < n; i++) { t.update(); if (i % 10 === 0) t.render(); } };
+// Every thought Lyra had since the test began, including ones already faded or pushed out.
+const heard = new Set();
+const step = (n = 1) => {
+  for (let i = 0; i < n; i++) { t.update(); if (i % 10 === 0) t.render(); t.thoughts.forEach(th => heard.add(th.text)); }
+};
 const tap = k => { t.press(k); step(); t.release(k); };
 const hold = (k, n) => { t.press(k); step(n); t.release(k); };
 const P = () => t.player;
-const fresh = () => { t.newGame(); hold('right', 3); step(100); };
+const fresh = () => { heard.clear(); t.newGame(); hold('right', 3); step(100); };
 function until(cond, max) {
   for (let i = 0; i < max; i++) { if (cond()) return; step(); }
   if (!cond()) throw new Error(`until: condition not met after ${max} frames`);
@@ -80,6 +84,10 @@ const escapeRoute = () => {
   assert.equal(t.story.netDown, true);
   assert.equal(t.state, 'win');
 };
+const RED_PLAYER = "Da gate opened when I stood here! ...and it closes when I get off. Needs sumthin heavy to sit on it.";
+const RED_HEAVY = "Heavy fings on plates keep da gates open. I iz genius.";
+const BLUE_PLAYER = "A blue plate. Sumthin clunked... but it'll unclunk when I step off. Needs sumthin heavy.";
+const BLUE_HEAVY = "Clunk! Heavy fing on da blue plate. Dat blue gate in hooman's office must be open now.";
 let passed = 0;
 const test = (name, fn) => { fresh(); fn(); passed++; console.log('ok -', name); };
 
@@ -104,6 +112,8 @@ test('bathroom: basket into the bath, bottle onto the blue plate', () => {
   tap('jump'); step(25); hold('left', 20); tap('paw'); step(90);
   assert.equal(t.gateOpen.Y, true);
   assert.equal(t.deaths, 0);
+  assert.ok(heard.has(BLUE_HEAVY), 'blue plate: heavy-object thought');
+  assert.ok(!heard.has(BLUE_PLAYER), 'blue plate: no standing-on-it thought');
 });
 
 test('kitchen: vase knocked onto the red plates opens the pantry', () => {
@@ -111,6 +121,18 @@ test('kitchen: vase knocked onto the red plates opens the pantry', () => {
   t.enterRoom('kitchen', 13*16 + 1, 134, -1); step(5);
   hold('left', 4); tap('paw'); step(90);
   assert.equal(t.gateOpen.X, true);
+  assert.ok(heard.has(RED_HEAVY), 'red plate: heavy-object thought');
+  assert.ok(!heard.has(RED_PLAYER), 'red plate: no standing-on-it thought');
+});
+
+test('standing on a plate gives the stand-on-it thought for that gate', () => {
+  // entering a room presses its plates silently, so hop to land on the plate again
+  t.enterRoom('kitchen', 9*16 + 2, 166, -1); step(10); tap('jump'); step(40);
+  assert.equal(t.gateOpen.X, true);
+  assert.ok(heard.has(RED_PLAYER) && !heard.has(RED_HEAVY), 'red plate');
+  t.enterRoom('bathroom', 1*16 + 2, 166, -1); step(10); tap('jump'); step(40);
+  assert.equal(t.gateOpen.Y, true);
+  assert.ok(heard.has(BLUE_PLAYER) && !heard.has(BLUE_HEAVY), 'blue plate');
 });
 
 test('living room: double jump reaches the switch cabinet', () => {

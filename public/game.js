@@ -219,7 +219,7 @@ const GATES = {
                               heavy:"Clunk! Heavy fing on da blue plate. Dat blue gate in hooman's office must be open now." } },
   K: { col:'#ffd35a' },
 };
-const perGate = v => Object.fromEntries(Object.keys(GATES).map(g => [g, v]));
+const perGate = v => { const o = {}; for (const g in GATES) o[g] = v; return o; };
 
 let state = 'title', world, cur, grid, player, objs, roombas, fishes, plates, levers, feeders, kibbles, fans;
 let story = newStory(), anim = newAnim();
@@ -515,7 +515,7 @@ function toggleMute(){ muted = !muted; muteBtn.textContent = muted ? 'Sound off'
 muteBtn.addEventListener('click', e => { audioInit(); toggleMute(); e.currentTarget.blur(); });
 
 /* ---------- Collision helpers ---------- */
-const isGate = c => Object.hasOwn(GATES, c);
+const isGate = c => GATES.hasOwnProperty(c);
 const SOLID = new Set(['#','B','S','C','L','F','U','H','A']);
 const isPlat = c => c === '=' || c === 't';
 function tile(tx, ty){
