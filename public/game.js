@@ -522,6 +522,14 @@ function hitSolid(x, y, w, h){
       if (solidAt(tx, ty)) return true;
   return false;
 }
+// every [tx, ty] in the room whose tile is one of chars, row by row
+function tilesOf(chars){
+  const out = [];
+  for (let ty = 0; ty < grid.length; ty++)
+    for (let tx = 0; tx < grid[0].length; tx++)
+      if (chars.includes(grid[ty][tx])) out.push([tx, ty]);
+  return out;
+}
 function rectOv(x, y, w, h, o){ return x < o.x + o.w && x + w > o.x && y < o.y + o.h && y + h > o.y; }
 function shelfLand(x, w, oldFeet, newFeet){
   const ty = Math.floor(newFeet / T), top = ty * T;
@@ -638,82 +646,79 @@ function pawRect(){
   return p.facing > 0 ? { x:p.x + p.w - 4, y:p.y - 4, w:12, h:p.h + 6 } : { x:p.x - 8, y:p.y - 4, w:12, h:p.h + 6 };
 }
 
+const FEEDER_HITS = 3, FEEDER_COOLDOWN = 60 * 10, NET_HITS = 5;
+
+function swatVase(o){
+  o.vx = player.facing * 2.6; o.vy = -1.3; o.ground = false;
+  SFX.knock();
+  thinkOnce('vase', "Oopsie. Not sorry.", 150);
+}
+function swatLever(lv){
+  story.leverOn = !story.leverOn; SFX.click();
+  puff(lv.tx*T+8, lv.ty*T+6, 5, '#ffd35a', .6);
+  thinkNow(story.leverOn ? "Click! Sumthin went clunk upstairs. Da yellow gate on da landing?" : "Click. Sumthin clunked upstairs again.");
+}
+function swatFeeder(fd){
+  fd.shake = 12;
+  if (fd.cool > 0) { SFX.error(); thinkOnce('feederEmpty', "It iz sulking. Maybe later.", 150); return; }
+  fd.hits++; SFX.thunk();
+  if (fd.hits >= FEEDER_HITS) {
+    fd.hits = 0; fd.cool = FEEDER_COOLDOWN; SFX.dispense();
+    for (let i = 0; i < 3; i++)
+      kibbles.push({ x:fd.tx*T + 7, y:fd.ty*T + 8, w:3, h:3, vx:0.4 + Math.random() * 1.8, vy:-2 - Math.random() * 1.5, ground:false });
+    thinkNow("KIBBLE! Every piece iz worth a life. Dat iz science.");
+  } else if (fd.hits === 1) thinkOnce('feederHit', "It rattled. Keep bapping.", 150);
+}
+function swatThermostat([tx, ty]){
+  story.heatingOn = !story.heatingOn; SFX.click();
+  puff(tx*T+8, ty*T+8, 6, '#ffb040', .6);
+  thinkNow(story.heatingOn ? "Heating: ON. Hooman hates it when I do dat. Heh." : "Heating: off again. Hmm, maybe not.");
+}
+function swatValve(){
+  story.valveOpen = !story.valveOpen; SFX.click();
+  if (!story.valveOpen) thinkNow("Valve closed. Radiator going cold.");
+  else if (story.heatingOn) thinkNow("Tssssss. Da radiator iz heating up. Hooman iz gonna get TOASTY.");
+  else thinkNow("Valve iz open... but da radiator iz still cold. Da heating must be off. Hooman keeps da thermostat in da office.");
+}
+function swatFan(fan){
+  fan.on = !fan.on; SFX.click();
+  if (!fan.on) thinkOnce('fanOff', "Bap. Fan iz off. Who's blowing who away now?", 180);
+}
+function swatWindow(){
+  if (!story.windowOpen) { SFX.tink(); thinkOnce('glass', "Glass. Can't bap through glass. Hooman has to open it.", 200); return; }
+  if (story.netDown) return;
+  story.netHits++; anim.netShake = 12; SFX.thunk();
+  if (story.netHits >= NET_HITS) { story.netDown = true; anim.netFall = 1; SFX.dispense(); thinkNow("DA NET IZ DOWN! Freedom iz RIGHT DERE!"); }
+  else if (story.netHits === 1) thinkNow("Bap.", 90);
+  else if (story.netHits === 3) thinkNow("It's loosening! Bap bap bap!", 120);
+}
+function swatHooman(){
+  SFX.thunk(); thinkOnce('bapHooman', "Bapped da hooman. Hooman said 'ow'. No regrets.", 200);
+}
+
+// in swat order: a later thinkNow() wins when one paw hits several things
+const SWAT_TARGETS = [
+  { find: () => objs.filter(o => o.type === 'vase'), box: o => o, swat: swatVase },
+  { find: () => levers, box: lv => ({ x:lv.tx*T+4, y:lv.ty*T+2, w:8, h:12 }), swat: swatLever },
+  { find: () => feeders, box: fd => ({ x:fd.tx*T+2, y:fd.ty*T, w:12, h:16 }), swat: swatFeeder },
+  { find: () => tilesOf('Z'), box: ([tx, ty]) => ({ x:tx*T+3, y:ty*T+2, w:10, h:12 }), swat: swatThermostat },
+  { find: () => tilesOf('R'), box: ([tx, ty]) => ({ x:tx*T+22, y:ty*T+14, w:12, h:14 }), swat: swatValve },
+  { find: () => fans, box: fan => ({ x:fan.tx*T+1, y:fan.ty*T, w:14, h:16 }), swat: swatFan },
+  { find: () => tilesOf('W'), box: ([tx, ty]) => ({ x:tx*T-6, y:ty*T-10, w:28, h:26 }), swat: swatWindow },
+  { find: () => cur.human ? [cur.human] : [], box: hm => ({ x:hm.x - 8, y:130, w:16, h:46 }), swat: swatHooman },
+];
+
 function doPaw(){
   const r = pawRect(); let hit = false;
-  for (const o of objs) {
-    if (o.type === 'vase' && rectOv(r.x, r.y, r.w, r.h, o)) {
-      o.vx = player.facing * 2.6; o.vy = -1.3; o.ground = false;
-      SFX.knock(); hit = true;
-      thinkOnce('vase', "Oopsie. Not sorry.", 150);
-    }
-  }
-  for (const lv of levers) {
-    if (rectOv(r.x, r.y, r.w, r.h, { x:lv.tx*T+4, y:lv.ty*T+2, w:8, h:12 })) {
-      story.leverOn = !story.leverOn; SFX.click(); hit = true;
-      puff(lv.tx*T+8, lv.ty*T+6, 5, '#ffd35a', .6);
-      thinkNow(story.leverOn ? "Click! Sumthin went clunk upstairs. Da yellow gate on da landing?" : "Click. Sumthin clunked upstairs again.");
-    }
-  }
-  for (const fd of feeders) {
-    if (rectOv(r.x, r.y, r.w, r.h, { x:fd.tx*T+2, y:fd.ty*T, w:12, h:16 })) {
-      hit = true; fd.shake = 12;
-      if (fd.cool > 0) { SFX.error(); thinkOnce('feederEmpty', "It iz sulking. Maybe later.", 150); continue; }
-      fd.hits++; SFX.thunk();
-      if (fd.hits >= 3) {
-        fd.hits = 0; fd.cool = 600; SFX.dispense();
-        for (let i = 0; i < 3; i++)
-          kibbles.push({ x:fd.tx*T + 7, y:fd.ty*T + 8, w:3, h:3, vx:0.4 + Math.random() * 1.8, vy:-2 - Math.random() * 1.5, ground:false });
-        thinkNow("KIBBLE! Every piece iz worth a life. Dat iz science.");
-      } else if (fd.hits === 1) thinkOnce('feederHit', "It rattled. Keep bapping.", 150);
-    }
-  }
-  const tilesIn = ch => { const out = []; for (let ty = 0; ty < grid.length; ty++) for (let tx = 0; tx < grid[0].length; tx++) if (grid[ty][tx] === ch) out.push([tx, ty]); return out; };
-  for (const [tx, ty] of tilesIn('Z')) {
-    if (rectOv(r.x, r.y, r.w, r.h, { x:tx*T+3, y:ty*T+2, w:10, h:12 })) {
-      hit = true; story.heatingOn = !story.heatingOn; SFX.click();
-      puff(tx*T+8, ty*T+8, 6, '#ffb040', .6);
-      thinkNow(story.heatingOn ? "Heating: ON. Hooman hates it when I do dat. Heh." : "Heating: off again. Hmm, maybe not.");
-    }
-  }
-  for (const [tx, ty] of tilesIn('R')) {
-    if (rectOv(r.x, r.y, r.w, r.h, { x:tx*T+22, y:ty*T+14, w:12, h:14 })) {
-      hit = true; story.valveOpen = !story.valveOpen; SFX.click();
-      if (!story.valveOpen) thinkNow("Valve closed. Radiator going cold.");
-      else if (story.heatingOn) thinkNow("Tssssss. Da radiator iz heating up. Hooman iz gonna get TOASTY.");
-      else thinkNow("Valve iz open... but da radiator iz still cold. Da heating must be off. Hooman keeps da thermostat in da office.");
-    }
-  }
-  for (const fan of fans) {
-    if (rectOv(r.x, r.y, r.w, r.h, { x:fan.tx*T+1, y:fan.ty*T, w:14, h:16 })) {
-      hit = true; fan.on = !fan.on; SFX.click();
-      if (!fan.on) thinkOnce('fanOff', "Bap. Fan iz off. Who's blowing who away now?", 180);
-    }
-  }
-  for (const [tx, ty] of tilesIn('W')) {
-    if (rectOv(r.x, r.y, r.w, r.h, { x:tx*T-6, y:ty*T-10, w:28, h:26 })) {
-      hit = true;
-      if (!story.windowOpen) { SFX.tink(); thinkOnce('glass', "Glass. Can't bap through glass. Hooman has to open it.", 200); }
-      else if (!story.netDown) {
-        story.netHits++; anim.netShake = 12; SFX.thunk();
-        if (story.netHits >= 5) { story.netDown = true; anim.netFall = 1; SFX.dispense(); thinkNow("DA NET IZ DOWN! Freedom iz RIGHT DERE!"); }
-        else if (story.netHits === 1) thinkNow("Bap.", 90);
-        else if (story.netHits === 3) thinkNow("It's loosening! Bap bap bap!", 120);
-      }
-    }
-  }
-  const hm = cur.human;
-  if (hm && rectOv(r.x, r.y, r.w, r.h, { x:hm.x - 8, y:130, w:16, h:46 })) {
-    hit = true; SFX.thunk(); thinkOnce('bapHooman', "Bapped da hooman. Hooman said 'ow'. No regrets.", 200);
-  }
+  for (const { find, box, swat } of SWAT_TARGETS)
+    for (const t of find())
+      if (rectOv(r.x, r.y, r.w, r.h, box(t))) { swat(t); hit = true; }
   if (!hit) SFX.swipe();
 }
 
 function gateBlocked(g){
   const bodies = [player, ...objs, ...roombas];
-  for (let ty = 0; ty < grid.length; ty++)
-    for (let tx = 0; tx < grid[0].length; tx++)
-      if (grid[ty][tx] === g && bodies.some(b => rectOv(tx*T, ty*T, T, T, b))) return true;
-  return false;
+  return tilesOf(g).some(([tx, ty]) => bodies.some(b => rectOv(tx*T, ty*T, T, T, b)));
 }
 function setGate(g, open, silent){
   if (open === story.gateOpen[g]) return;
@@ -1394,67 +1399,64 @@ function drawDepth(){
 }
 
 function drawHazards(){
-  for (let ty = 0; ty < grid.length; ty++)
-    for (let tx = 0; tx < grid[0].length; tx++) {
-      const c = grid[ty][tx], x = tx*T, y = ty*T;
-      const f = (col, a, b, w, h) => { ctx.fillStyle = col; ctx.fillRect(x+a, y+b, w, h); };
-      if (c === '*') {          // cactus in a pot
-        f('#b0583a', 4, 11, 8, 5); f('#d07050', 4, 11, 8, 1);
-        f('#3f9a4e', 6, 2, 4, 9); f('#3f9a4e', 3, 5, 2, 4); f('#3f9a4e', 11, 4, 2, 4); f('#3f9a4e', 4, 8, 2, 1); f('#3f9a4e', 10, 7, 1, 1);
-        f('#6fd07a', 7, 2, 1, 8);
-        ctx.fillStyle = '#f4f1d0';
-        for (const [a, b] of [[5,3],[10,4],[5,7],[10,9],[2,6],[13,5],[8,1]]) ctx.fillRect(x+a, y+b, 1, 1);
-      } else if (c === 'e') {   // sparking cable
-        ctx.fillStyle = '#15151c';
-        for (let i = 0; i < T; i++) ctx.fillRect(x+i, y + 14 + Math.round(Math.sin((tx*T + i) / 3)), 1, 1);
-        if (sparkOn()) {
-          ctx.fillStyle = 'rgba(140,200,255,.25)'; ctx.fillRect(x, y+8, T, 8);
-          for (let i = 0; i < 7; i++) { ctx.fillStyle = Math.random() < .5 ? '#fff27a' : '#ffffff'; ctx.fillRect(x + Math.random()*T, y + 8 + Math.random()*7, 1, 1); }
-        } else if (sparkWarn() && frame % 8 < 4) { ctx.fillStyle = '#fff27a'; ctx.fillRect(x + (frame*7 % T), y+13, 1, 1); }
-      } else if (c === 'h') {   // hob on the counter
-        f('#2a2a30', 1, 13, 14, 3); f('#555560', 3, 14, 3, 1); f('#555560', 10, 14, 3, 1);
-        if (hobOn()) {
-          for (let i = 0; i < 6; i++) {
-            const fh = 4 + ((frame >> 2) + i * 3) % 5;
-            ctx.fillStyle = i % 2 ? '#ffb040' : '#ff6b3a'; ctx.fillRect(x + 2 + i*2, y + 13 - fh, 2, fh);
-            ctx.fillStyle = '#fff27a'; ctx.fillRect(x + 2 + i*2, y + 12, 1, 1);
-          }
-        } else if (hobWarn()) { ctx.fillStyle = frame % 10 < 5 ? '#ff3a3a' : '#7a1e1e'; ctx.fillRect(x+2, y+13, 12, 1); }
-      } else if (c === 'g') {   // desk fan
-        const fan = fans.find(o => o.tx === tx && o.ty === ty), on = fan && fan.on;
-        f('#4a4a55', 5, 14, 7, 2); f('#6a6a78', 8, 9, 2, 5);
-        f('#9aa4b0', 3, 1, 10, 9); f('#2a2e38', 4, 2, 8, 7);
-        const ph = on ? (frame >> 1) % 2 : 0;
-        ctx.fillStyle = '#d7dee6';
-        if (ph) { ctx.fillRect(x+7, y+2, 2, 7); ctx.fillRect(x+4, y+5, 8, 1); } else { ctx.fillRect(x+5, y+3, 2, 2); ctx.fillRect(x+9, y+6, 2, 2); ctx.fillRect(x+9, y+3, 2, 2); ctx.fillRect(x+5, y+6, 2, 2); }
-        f(on ? '#6bffb0' : '#ff6b6b', 11, 14, 1, 1);
-      } else if (c === 'Z') {   // thermostat
-        f('#e8e0d0', 4, 3, 8, 11); f('#b8b0a0', 4, 13, 8, 1);
-        f('#20243a', 5, 5, 6, 4);
-        if (story.heatingOn) { f('#ffb040', 7, 6, 2, 2); f('#ff6b3a', 7, 7, 2, 1); } else { f('#3a4058', 6, 7, 4, 1); }
-        f('#8a8378', 7, 10, 2, 2);
-        if (!story.heatingOn && (frame >> 5) & 1) f('#ff6b3a', 11, 3, 1, 1);
-      } else if (c === 'R') {   // radiator with valve
-        const hot = story.valveOpen && story.heatingOn;
-        f('#8a8f98', 1, 30, 2, 2); f('#8a8f98', 21, 30, 2, 2);
-        for (let i = 0; i < 7; i++) { f(hot ? '#ffc8a0' : '#e6e9ee', 1 + i*3, 8, 2, 22); f(hot ? '#e89a70' : '#b9bfc8', 1 + i*3, 8, 1, 22); }
-        f(hot ? '#d8845a' : '#a0a6b0', 1, 12, 21, 1); f(hot ? '#d8845a' : '#a0a6b0', 1, 26, 21, 1);
-        f('#8a8f98', 22, 24, 6, 2); f('#8a8f98', 27, 24, 2, 8);
-        f(story.valveOpen ? '#6bffb0' : '#ff6b6b', 24, 19, 5, 3); f('#5a5f68', 26, 22, 1, 2);
-        if (hot) for (let i = 0; i < 5; i++) { ctx.fillStyle = 'rgba(255,190,140,.5)'; ctx.fillRect(x + 3 + i*4 + Math.round(Math.sin((frame + i*9) / 6)), y + 6 - ((frame + i*7) % 14), 1, 2); }
-      }
+  for (const [tx, ty] of tilesOf('*eghZR')) {
+    const c = grid[ty][tx], x = tx*T, y = ty*T;
+    const f = (col, a, b, w, h) => { ctx.fillStyle = col; ctx.fillRect(x+a, y+b, w, h); };
+    if (c === '*') {          // cactus in a pot
+      f('#b0583a', 4, 11, 8, 5); f('#d07050', 4, 11, 8, 1);
+      f('#3f9a4e', 6, 2, 4, 9); f('#3f9a4e', 3, 5, 2, 4); f('#3f9a4e', 11, 4, 2, 4); f('#3f9a4e', 4, 8, 2, 1); f('#3f9a4e', 10, 7, 1, 1);
+      f('#6fd07a', 7, 2, 1, 8);
+      ctx.fillStyle = '#f4f1d0';
+      for (const [a, b] of [[5,3],[10,4],[5,7],[10,9],[2,6],[13,5],[8,1]]) ctx.fillRect(x+a, y+b, 1, 1);
+    } else if (c === 'e') {   // sparking cable
+      ctx.fillStyle = '#15151c';
+      for (let i = 0; i < T; i++) ctx.fillRect(x+i, y + 14 + Math.round(Math.sin((tx*T + i) / 3)), 1, 1);
+      if (sparkOn()) {
+        ctx.fillStyle = 'rgba(140,200,255,.25)'; ctx.fillRect(x, y+8, T, 8);
+        for (let i = 0; i < 7; i++) { ctx.fillStyle = Math.random() < .5 ? '#fff27a' : '#ffffff'; ctx.fillRect(x + Math.random()*T, y + 8 + Math.random()*7, 1, 1); }
+      } else if (sparkWarn() && frame % 8 < 4) { ctx.fillStyle = '#fff27a'; ctx.fillRect(x + (frame*7 % T), y+13, 1, 1); }
+    } else if (c === 'h') {   // hob on the counter
+      f('#2a2a30', 1, 13, 14, 3); f('#555560', 3, 14, 3, 1); f('#555560', 10, 14, 3, 1);
+      if (hobOn()) {
+        for (let i = 0; i < 6; i++) {
+          const fh = 4 + ((frame >> 2) + i * 3) % 5;
+          ctx.fillStyle = i % 2 ? '#ffb040' : '#ff6b3a'; ctx.fillRect(x + 2 + i*2, y + 13 - fh, 2, fh);
+          ctx.fillStyle = '#fff27a'; ctx.fillRect(x + 2 + i*2, y + 12, 1, 1);
+        }
+      } else if (hobWarn()) { ctx.fillStyle = frame % 10 < 5 ? '#ff3a3a' : '#7a1e1e'; ctx.fillRect(x+2, y+13, 12, 1); }
+    } else if (c === 'g') {   // desk fan
+      const fan = fans.find(o => o.tx === tx && o.ty === ty), on = fan && fan.on;
+      f('#4a4a55', 5, 14, 7, 2); f('#6a6a78', 8, 9, 2, 5);
+      f('#9aa4b0', 3, 1, 10, 9); f('#2a2e38', 4, 2, 8, 7);
+      const ph = on ? (frame >> 1) % 2 : 0;
+      ctx.fillStyle = '#d7dee6';
+      if (ph) { ctx.fillRect(x+7, y+2, 2, 7); ctx.fillRect(x+4, y+5, 8, 1); } else { ctx.fillRect(x+5, y+3, 2, 2); ctx.fillRect(x+9, y+6, 2, 2); ctx.fillRect(x+9, y+3, 2, 2); ctx.fillRect(x+5, y+6, 2, 2); }
+      f(on ? '#6bffb0' : '#ff6b6b', 11, 14, 1, 1);
+    } else if (c === 'Z') {   // thermostat
+      f('#e8e0d0', 4, 3, 8, 11); f('#b8b0a0', 4, 13, 8, 1);
+      f('#20243a', 5, 5, 6, 4);
+      if (story.heatingOn) { f('#ffb040', 7, 6, 2, 2); f('#ff6b3a', 7, 7, 2, 1); } else { f('#3a4058', 6, 7, 4, 1); }
+      f('#8a8378', 7, 10, 2, 2);
+      if (!story.heatingOn && (frame >> 5) & 1) f('#ff6b3a', 11, 3, 1, 1);
+    } else if (c === 'R') {   // radiator with valve
+      const hot = story.valveOpen && story.heatingOn;
+      f('#8a8f98', 1, 30, 2, 2); f('#8a8f98', 21, 30, 2, 2);
+      for (let i = 0; i < 7; i++) { f(hot ? '#ffc8a0' : '#e6e9ee', 1 + i*3, 8, 2, 22); f(hot ? '#e89a70' : '#b9bfc8', 1 + i*3, 8, 1, 22); }
+      f(hot ? '#d8845a' : '#a0a6b0', 1, 12, 21, 1); f(hot ? '#d8845a' : '#a0a6b0', 1, 26, 21, 1);
+      f('#8a8f98', 22, 24, 6, 2); f('#8a8f98', 27, 24, 2, 8);
+      f(story.valveOpen ? '#6bffb0' : '#ff6b6b', 24, 19, 5, 3); f('#5a5f68', 26, 22, 1, 2);
+      if (hot) for (let i = 0; i < 5; i++) { ctx.fillStyle = 'rgba(255,190,140,.5)'; ctx.fillRect(x + 3 + i*4 + Math.round(Math.sin((frame + i*9) / 6)), y + 6 - ((frame + i*7) % 14), 1, 2); }
     }
+  }
 }
 function drawWater(){
-  for (let ty = 0; ty < grid.length; ty++)
-    for (let tx = 0; tx < grid[0].length; tx++) {
-      if (grid[ty][tx] !== '~') continue;
-      const x = tx*T, y = ty*T;
-      ctx.fillStyle = 'rgba(58,120,200,.78)'; ctx.fillRect(x, y+6, T, 10);
-      ctx.fillStyle = 'rgba(170,215,255,.9)';
-      for (let i = 0; i < T; i += 2) ctx.fillRect(x + i, y + 6 + Math.round(Math.sin((frame / 10) + (tx*T + i) / 4)), 2, 1);
-      if ((frame + tx*13) % 90 < 3) { ctx.fillStyle = '#ffffff'; ctx.fillRect(x + 6, y + 9, 1, 1); }
-    }
+  for (const [tx, ty] of tilesOf('~')) {
+    const x = tx*T, y = ty*T;
+    ctx.fillStyle = 'rgba(58,120,200,.78)'; ctx.fillRect(x, y+6, T, 10);
+    ctx.fillStyle = 'rgba(170,215,255,.9)';
+    for (let i = 0; i < T; i += 2) ctx.fillRect(x + i, y + 6 + Math.round(Math.sin((frame / 10) + (tx*T + i) / 4)), 2, 1);
+    if ((frame + tx*13) % 90 < 3) { ctx.fillStyle = '#ffffff'; ctx.fillRect(x + 6, y + 9, 1, 1); }
+  }
 }
 function drawStudyWindow(x, y){
   const gx = x - 6, gy = y - 16, gw = 28, gh = 32;
