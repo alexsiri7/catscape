@@ -298,14 +298,15 @@ class Screened(unittest.TestCase):
     def test_approval_counts_only_from_an_approver_and_only_while_on(self):
         label = "archon:approved"
 
-        def e(kind, who):
-            return {"event": kind, "label": {"name": label}, "actor": {"login": who}}
+        def e(kind, who, name=label):
+            return {"event": kind, "label": {"name": name}, "actor": {"login": who}}
         by_owner, off, by_bot = e("labeled", "alexsiri7"), e("unlabeled", "x"), e("labeled", "factory-bot")
         for events, approvers, expected in [
             ([by_owner], ["alexsiri7"], True),
             ([by_bot], ["alexsiri7"], False),
             ([by_owner, off], ["alexsiri7"], False),
             ([by_owner, off, by_bot], ["alexsiri7"], False),
+            ([by_bot, e("labeled", "alexsiri7", "bug")], ["alexsiri7"], False),
             ([by_owner], [], False),
             ([], ["alexsiri7"], False),
         ]:
