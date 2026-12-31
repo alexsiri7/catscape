@@ -2,7 +2,11 @@
 
 import contextlib
 import io
+import json
+import os
 import unittest
+
+import yaml
 
 import check
 
@@ -466,6 +470,106 @@ class CheckPr(unittest.TestCase):
                     issue_events=ev_labeled("alexsiri7")),
             7, POLICY, head_sha="EVT", base_sha="B0")
         self.assertEqual((code, problems), (0, []))
+
+
+def run_title(n):
+    """The title GitHub gives PR n's run, from the workflow's own run-name."""
+    with open(os.path.join(check.HERE, "..", "workflows", "unsafe-change.yml")) as fh:
+        return yaml.safe_load(fh)["run-name"].replace("${{ github.event.pull_request.number }}", str(n))
+
+
+def run(pr, conclusion="success", started="2026-01-01T00:00:00Z", **kw):
+    return {"id": pr * 10, "display_title": run_title(pr), "conclusion": conclusion,
+            "created_at": started, "run_started_at": started, **kw}
+
+
+class RefreshGitHub(check.GitHub):
+    """Open PRs that all change CLAUDE.md on one shared head commit; `links` maps a PR to its sidebar-linked issue."""
+
+    def __init__(self, prs, runs, links=None, labels=(), events=(), broken_lookups=0, unreadable=()):
+        super().__init__("o/r", "t")
+        self.pulls = [{"number": n, "body": "", "labels": [], "head": {"sha": "S", "ref": "someone/x"},
+                       "base": {"sha": "B"}, "user": {"login": "someone"}} for n in prs]
+        self.runs, self.links, self.labels, self.events = runs, links or {}, labels, events
+        self.broken_lookups, self.unreadable = broken_lookups, unreadable
+        self.rerun = []
+
+    def api(self, url, data=None, raw=False):
+        if url.startswith("/pulls?state=open&per_page=100&page="):
+            page = int(url.rsplit("=", 1)[1])
+            return self.pulls[(page - 1) * 100:page * 100]
+        if url == "/actions/workflows/unsafe-change.yml/runs?per_page=100&head_sha=S":
+            if self.broken_lookups:
+                self.broken_lookups -= 1
+                raise TimeoutError
+            return {"workflow_runs": self.runs}
+        if url.startswith("/actions/runs/") and url.endswith("/rerun") and data is not None and raw:
+            self.rerun.append(int(url.split("/")[3]))
+            return ""
+        if url.startswith("/pulls/"):
+            n = int(url.rsplit("/", 1)[1])
+            if n in self.unreadable:
+                raise TimeoutError
+            return next(p for p in self.pulls if p["number"] == n)
+        if url == "https://api.github.com/graphql":
+            issue = self.links.get(json.loads(data)["variables"]["p"])
+            nodes = [{"number": issue, "repository": {"nameWithOwner": "o/r"}}] if issue else []
+            return {"data": {"repository": {"pullRequest": {"closingIssuesReferences": {"nodes": nodes}}}}}
+        if url == "/issues/12":
+            return {"labels": [{"name": name} for name in self.labels]}
+        if url == "/issues/12/events?per_page=100&page=1":
+            return list(self.events)
+        if url == "/compare/B...S":
+            return {"merge_base_commit": {"sha": "MB"}, "files": [f("CLAUDE.md", "modified", added("x"))]}
+        raise AssertionError("unexpected api call: " + url)
+
+
+class Refresh(unittest.TestCase):
+    SCREENED, APPROVED = "archon:auto-approved", "archon:approved"
+
+    def refresh(self, *args, **kw):
+        """(exit code, ids of the re-run runs)."""
+        gh = RefreshGitHub(*args, **kw)
+        with contextlib.redirect_stdout(io.StringIO()):
+            return check.refresh(gh, POLICY), gh.rerun
+
+    def test_a_pass_is_rerun_only_when_linked_issues_now_make_it_fail(self):
+        on = {"event": "labeled", "label": {"name": self.APPROVED}, "actor": {"login": "alexsiri7"}}
+        off = {**on, "event": "unlabeled"}
+        for change, links, labels, events, expected in [
+            ("no link", {}, [], [], []),
+            ("screened issue linked", {7: 12}, [self.SCREENED], [], [70]),
+            ("approved", {7: 12}, [self.SCREENED, self.APPROVED], [on], []),
+            ("approval withdrawn", {7: 12}, [self.SCREENED], [on, off], [70]),
+        ]:
+            with self.subTest(change):
+                self.assertEqual(self.refresh([7], [run(7)], links, labels, events), (0, expected))
+
+    def test_only_a_newest_run_that_passed_is_rerun(self):
+        early, late, latest = "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z", "2026-01-03T00:00:00Z"
+        old_pass = run(7, started=early)
+        for newer in ("failure", "cancelled", None):
+            with self.subTest(newer=newer):
+                runs = [run(7, newer, late, id=71), old_pass]
+                self.assertEqual(self.refresh([7], runs, {7: 12}, [self.SCREENED]), (0, []))
+        rerun_pass = {**old_pass, "run_started_at": latest}
+        runs = [run(7, "failure", late, id=71), rerun_pass]
+        self.assertEqual(self.refresh([7], runs, {7: 12}, [self.SCREENED]), (0, [70]))
+
+    def test_prs_sharing_a_head_commit_are_told_apart(self):
+        runs = [run(8, started="2026-01-02T00:00:00Z"), run(7)]
+        self.assertEqual(self.refresh([7, 8], runs, {7: 12}, [self.SCREENED]), (0, [70]))
+
+    def test_one_failed_lookup_does_not_stop_the_others(self):
+        self.assertEqual(self.refresh([7, 8], [run(7), run(8)], {7: 12, 8: 12}, [self.SCREENED], broken_lookups=1),
+                         (1, [80]))
+
+    def test_a_pr_that_cannot_be_judged_is_rerun(self):
+        self.assertEqual(self.refresh([7], [run(7)], unreadable=[7]), (0, [70]))
+
+    def test_prs_past_the_first_page_are_refreshed(self):
+        self.assertEqual(self.refresh(range(1, 102), [run(101)], {101: 12}, [self.SCREENED]), (0, [1010]))
+
 
 if __name__ == "__main__":
     unittest.main()

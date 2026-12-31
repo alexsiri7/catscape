@@ -1,0 +1,39 @@
+# unsafe-change-refresh: re-runs a passing unsafe-change check when the PR
+# would no longer pass because the issues it closes changed (a label added or
+# removed, or an issue linked). Such changes start no run on the PR itself.
+#
+# The schedule is there because GitHub has no event for linking an issue from
+# a PR's sidebar. Both events run the default branch's code; PRs are only read
+# from the API as data. A separate workflow because re-running needs
+# actions: write, and unsafe-change keeps a read-only token.
+name: unsafe-change-refresh
+
+on:
+  issues:
+    types: [labeled, unlabeled]
+  schedule:
+    - cron: '7,37 * * * *'
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+  actions: write
+
+# Not cancelled: a waiting run starts after the current one and sees the latest change.
+concurrency:
+  group: unsafe-change-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2, default branch
+        with:
+          persist-credentials: false
+      - name: Re-run passes that would now fail
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .github/unsafe-change/check.py --refresh
