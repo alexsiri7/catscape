@@ -54,7 +54,8 @@ import yaml
 HERE = os.path.dirname(os.path.abspath(__file__))
 POLICY_PATH = os.path.join(HERE, "..", "unsafe-change.yml")
 
-CLOSING_RE = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b", re.I)
+# At most 10 digits: int() and GitHub's issue endpoint both reject an extremely long number.
+CLOSING_RE = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d{1,10})\b", re.I)
 
 MANIFESTS = ("Cargo.toml", "package.json", "pyproject.toml", "go.mod", "pubspec.yaml")
 REQUIREMENTS_RE = re.compile(r"requirements[^/]*\.txt$")

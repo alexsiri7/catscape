@@ -476,34 +476,39 @@ class CheckPr(unittest.TestCase):
 
 
 class ClosingIssues(unittest.TestCase):
-    def test_linked_issues_are_read_to_the_last_page(self):
+    def test_screened_issues_are_found_on_every_page(self):
         pages = {None: closing_refs([1, 2], next_cursor="C1"), "C1": closing_refs([3])}
         gh = check.GitHub("o/r", "t")
 
         def api(url, data=None):
             if url == "https://api.github.com/graphql":
                 return pages[json.loads(data)["variables"]["after"]]
-            return {"labels": [{"name": "archon:auto-approved"}] if url == "/issues/3" else []}
+            return {"labels": [{"name": "archon:auto-approved"}] if url in ("/issues/1", "/issues/3") else []}
         gh.api = api
-        self.assertEqual(check.screened(gh.closing_issues(7, "", POLICY), POLICY), [3])
+        self.assertEqual(check.screened(gh.closing_issues(7, "", POLICY), POLICY), [1, 3])
 
-    def closing_with_unreadable_issue(self, status):
-        """closing_issues for a body naming screened #12 and #99, where reading #99 fails with status."""
+    def closing_with_unreadable_issue(self, status, unreadable="99"):
+        """closing_issues for a body naming screened #12 and an issue whose read fails with status."""
         gh = check.GitHub("o/r", "t")
 
         def api(url, data=None):
             if url == "https://api.github.com/graphql":
                 return closing_refs([])
-            if url == "/issues/99":
+            if url == "/issues/" + unreadable:
                 raise urllib.error.HTTPError(url, status, "", {}, None)
             return {"labels": [{"name": "archon:auto-approved"}]}
         gh.api = api
-        return gh.closing_issues(7, "Fixes #99, fixes #12", POLICY)
+        return gh.closing_issues(7, "Fixes #%s, fixes #12" % unreadable, POLICY)
 
     def test_an_issue_that_does_not_exist_is_not_screened(self):
         for status in (404, 410):
             with self.subTest(status=status):
                 self.assertEqual(check.screened(self.closing_with_unreadable_issue(status), POLICY), [12])
+
+    def test_an_overlong_issue_number_does_not_stop_the_lookup(self):
+        for digits in (4300, 5000):  # GitHub answers 414 to the first; int() refuses the second
+            with self.subTest(digits=digits):
+                self.assertEqual(check.screened(self.closing_with_unreadable_issue(414, "9" * digits), POLICY), [12])
 
     def test_an_issue_that_cannot_be_read_fails_the_check(self):
         for status in (403, 500):
