@@ -1,5 +1,9 @@
 screened_label: archon:auto-approved
 approved_label: archon:approved
+# approved_label counts only when one of these logins added it. Empty = never.
+# Proves nothing if the factory acts under one of these accounts.
+approvers:
+- alexsiri7
 screened_branches:
 - archon/*
 screened_authors: []

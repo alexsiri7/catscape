@@ -263,10 +263,11 @@ class Screened(unittest.TestCase):
     def test_only_screened_without_owner_approval_counts(self):
         self.assertEqual(check.screened([
             {"number": 1, "labels": ["archon:auto-approved", "type:new-scraper"]},
-            {"number": 2, "labels": ["archon:auto-approved", "archon:approved", "type:bug-report"]},
+            {"number": 2, "labels": ["archon:auto-approved", "archon:approved", "type:bug-report"], "approved": True},
             {"number": 3, "labels": ["bug"]},
             {"number": 4, "labels": ["archon:auto-approved"]},
-        ], POLICY), [1, 4])
+            {"number": 5, "labels": ["archon:auto-approved", "archon:approved"], "approved": False},
+        ], POLICY), [1, 4, 5])
 
     def test_factory_prs_without_a_closing_reference_are_still_judged(self):
         factory = {"head": {"ref": "archon/task-123"}, "user": {"login": "someone"}, "labels": []}
@@ -275,8 +276,32 @@ class Screened(unittest.TestCase):
                     "labels": [{"name": "archon:approved"}]}
         self.assertTrue(check.applies(factory, [], POLICY))
         self.assertFalse(check.applies(owner, [], POLICY))
-        self.assertFalse(check.applies(approved, [], POLICY))
+        self.assertFalse(check.applies(approved, [], POLICY, True))
+        self.assertTrue(check.applies(approved, [], POLICY, False))
         self.assertTrue(check.applies(owner, [12], POLICY))
+
+    def test_approval_counts_only_from_an_approver_and_only_while_on(self):
+        label = "archon:approved"
+
+        def e(kind, who):
+            return {"event": kind, "label": {"name": label}, "actor": {"login": who}}
+        by_owner, off, by_bot = e("labeled", "alexsiri7"), e("unlabeled", "x"), e("labeled", "factory-bot")
+        for events, approvers, expected in [
+            ([by_owner], ["alexsiri7"], True),
+            ([by_bot], ["alexsiri7"], False),
+            ([by_owner, off], ["alexsiri7"], False),
+            ([by_owner, off, by_bot], ["alexsiri7"], False),
+            ([by_owner], [], False),
+            ([], ["alexsiri7"], False),
+        ]:
+            self.assertEqual(check.approved_by(events, label, approvers), expected, (events, approvers))
+
+    def test_events_are_read_to_the_last_page(self):
+        gh = check.GitHub("o/r", "t")
+        event = {"event": "labeled", "label": {"name": "archon:approved"}, "actor": {"login": "alexsiri7"}}
+        pages = [[{"event": "closed"}] * 100, [event]]
+        gh.api = lambda url: pages[int(url.rsplit("=", 1)[1]) - 1]
+        self.assertTrue(gh.approved(7, ["archon:approved"], POLICY))
 
     def test_closing_keywords(self):
         self.assertEqual(sorted(int(m) for m in check.CLOSING_RE.findall("Fixes #12, closes #3 and resolved #7; not #9")), [3, 7, 12])
@@ -301,8 +326,11 @@ class FakeGitHub:
         return {"body": "", "labels": [], "head": {"sha": "LIVE%d" % n, "ref": "archon/x"},
                 "base": {"sha": "B%d" % n}, "user": {"login": "u"}}
 
-    def closing_issues(self, pr, body):
+    def closing_issues(self, pr, body, policy):
         return []
+
+    def approved(self, n, labels, policy):
+        return False
 
     def compare(self, base, head):
         self.compared.append((base, head))
