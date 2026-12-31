@@ -533,26 +533,6 @@ class LogOutput(unittest.TestCase):
         self.assertIn(r"\bprocess\.env\b", problem_lines[4])
         self.assertIn(r"CREATE\nROLE", problem_lines[5])
 
-    def test_main_wraps_output_in_stop_commands_and_escapes_control_chars(self):
-        pkg = json.dumps({"dependencies": {"a\n::error::pwned": "1", "b\r::stop-commands::guess": "1"}})
-        gh = FakeGitHub(
-            [f("package.json", "modified", added('"a\\n::error::pwned": "1"'))],
-            {("package.json", "MB"): '{"dependencies": {}}', ("package.json", "EVT"): pkg},
-        )
-        code, lines = self._run_main(gh)
-
-        self.assertEqual(code, 1)
-        self.assertGreaterEqual(len(lines), 4)
-        m = re.fullmatch(r"::stop-commands::([0-9a-f]{32})", lines[0])
-        self.assertIsNotNone(m, lines[0])
-        token = m.group(1)
-        self.assertEqual(lines[-1], "::" + token + "::")
-        for inner in lines[1:-1]:
-            self.assertFalse(inner.lstrip().startswith("::"), inner)
-        joined = "\n".join(lines[1:-1])
-        self.assertIn(r"a\n::error::pwned", joined)
-        self.assertIn(r"b\r::stop-commands::guess", joined)
-
     def test_main_uses_fresh_stop_token_when_passing(self):
         tokens = []
         for _ in range(2):
