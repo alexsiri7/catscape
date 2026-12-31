@@ -46,6 +46,33 @@ Object.assign(globalThis, {
   },
   __CATSCAPE_TEST__: {},
 });
+// A small WebAudio fake, so every test runs the sound code. It rejects what a real context rejects.
+let oscillators = 0;
+const finite = (...v) => assert.ok(v.every(Number.isFinite), `non-finite audio value: ${v}`);
+const param = () => ({
+  value: 0,
+  setValueAtTime: (v, at) => finite(v, at),
+  linearRampToValueAtTime: (v, at) => finite(v, at),
+  exponentialRampToValueAtTime: (v, at) => { finite(v, at); assert.ok(v > 0, `exponential ramp to ${v}`); },
+});
+const audioNode = props => ({ connect: node => node, ...props });
+globalThis.AudioContext = class {
+  currentTime = 0;
+  state = 'running';
+  destination = audioNode();
+  resume() {}
+  createOscillator() {
+    oscillators++;
+    let started;
+    return audioNode({
+      frequency: param(),
+      start: at => { finite(at); started = at; },
+      stop: at => { finite(at); assert.ok(at > started, `oscillator stops at ${at}, started at ${started}`); },
+    });
+  }
+  createGain() { return audioNode({ gain: param() }); }
+  createBiquadFilter() { return audioNode({ frequency: param(), Q: param() }); }
+};
 vm.runInThisContext(src);
 const t = globalThis.__CATSCAPE_TEST__;
 
@@ -595,6 +622,55 @@ test('restart puts the vase back and closes its gate, but keeps collected fish',
   assert.equal(P().x, 209);
   assert.match(t.hint.text, /red plates/);
   assert.equal(t.cur.fishes[0].got, true);
+});
+
+test('hall: the box is the step up to the stairs door', () => {
+  // without the box the stairs are too tall
+  t.enterRoom('hall', 132, 166, 1); t.press('right'); tap('jump'); step(40); t.release('right');
+  assert.equal(P().state, 'normal');
+  assert.equal(P().y, 166);
+
+  t.enterRoom('hall', 40, 166, 1); step(5); hold('right', 150);
+  const box = t.objs.find(o => o.type === 'box');
+  assert.ok(box.x > 128 && box.x <= 130, `box not stopped by the stairs: x=${box.x}`);
+
+  t.press('right'); tap('jump'); step(40);
+  assert.equal(P().y, 152, 'on the box');
+  tap('jump'); step(25);
+  assert.equal(P().state, 'hang');
+  t.release('right'); tap('jump'); step(25);
+  assert.equal(P().y, 118, 'on the stairs');
+
+  t.press('right'); until(() => P().x >= 156, 30); t.release('right'); step(10); tap('jump');
+  assert.equal(t.cur.id, 'landing');
+});
+
+test('DOWN drops through shelves, lets go of ledges and meows on the floor', () => {
+  t.enterRoom('hall', 240, 86, 1); step(20);
+  assert.equal(P().y, 86, 'standing on the shelf');
+  tap('down'); step(60);
+  assert.equal(P().y, 166, 'dropped through the shelf');
+
+  const before = oscillators;
+  tap('down');
+  assert.ok(P().meowT > 0);
+  assert.equal(P().y, 166);
+  assert.ok(oscillators > before, 'meow made no sound');
+
+  t.enterRoom('bedroom', 160, 166, 1); step(5); t.press('right'); tap('jump'); step(25); t.release('right');
+  assert.equal(P().state, 'hang');
+  tap('down'); step(40);
+  assert.equal(P().state, 'normal');
+  assert.equal(P().y, 166);
+});
+
+test('the m key mutes and unmutes sound', () => {
+  const jumpSounds = () => { const before = oscillators; tap('jump'); step(60); return oscillators - before; };
+  assert.ok(jumpSounds() > 0, 'sound on');
+  winListeners.keydown({ key: 'm' });
+  assert.equal(jumpSounds(), 0, 'muted');
+  winListeners.keydown({ key: 'm' });
+  assert.ok(jumpSounds() > 0, 'unmuted');
 });
 
 test('fuzz: random input in every room never throws and keeps state sane', () => {
