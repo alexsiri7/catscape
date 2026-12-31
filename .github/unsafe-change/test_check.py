@@ -510,6 +510,16 @@ class ClosingIssues(unittest.TestCase):
             with self.subTest(digits=digits):
                 self.assertEqual(check.screened(self.closing_with_unreadable_issue(414, "9" * digits), POLICY), [12])
 
+    def test_a_zero_padded_reference_to_a_screened_issue_is_judged(self):
+        gh = check.GitHub("o/r", "t")
+
+        def api(url, data=None):
+            if url == "https://api.github.com/graphql":
+                return closing_refs([])
+            return {"labels": [{"name": "archon:auto-approved"}] if url == "/issues/44" else []}
+        gh.api = api
+        self.assertEqual(check.screened(gh.closing_issues(7, "Fixes #" + "44".zfill(11), POLICY), POLICY), [44])
+
     def test_an_issue_that_cannot_be_read_fails_the_check(self):
         for status in (403, 500):
             with self.subTest(status=status), self.assertRaises(urllib.error.HTTPError):
