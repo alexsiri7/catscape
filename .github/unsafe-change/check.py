@@ -478,17 +478,37 @@ class GitHub:
             page += 1
 
     def closing_issues(self, pr: int, body: str, policy: dict) -> list[dict]:
+        """Issues linked to `pr` via closing references or the PR body, with labels and approval state."""
         owner, name = self.repo.split("/", 1)
-        q = {"query": "query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p)"
-                      "{closingIssuesReferences(first:20){nodes{number repository{nameWithOwner}}}}}}",
-             "variables": {"o": owner, "n": name, "p": pr}}
-        gql = self.api("https://api.github.com/graphql", json.dumps(q).encode())
-        nodes = gql["data"]["repository"]["pullRequest"]["closingIssuesReferences"]["nodes"]
+        query = ("query($o:String!,$n:String!,$p:Int!,$after:String){repository(owner:$o,name:$n){pullRequest(number:$p)"
+                 "{closingIssuesReferences(first:100,after:$after){pageInfo{hasNextPage endCursor}"
+                 "nodes{number repository{nameWithOwner}}}}}}")
+        nodes, after, seen_cursors = [], None, set()
+        while True:
+            q = {"query": query, "variables": {"o": owner, "n": name, "p": pr, "after": after}}
+            gql = self.api("https://api.github.com/graphql", json.dumps(q).encode())
+            if gql.get("errors"):
+                raise RuntimeError("GraphQL errors: %s" % gql["errors"])
+            refs = gql["data"]["repository"]["pullRequest"]["closingIssuesReferences"]
+            nodes += refs["nodes"]
+            page_info = refs["pageInfo"]
+            if not page_info["hasNextPage"]:
+                break
+            after = page_info["endCursor"]
+            if not after or after in seen_cursors:
+                raise RuntimeError("GraphQL pagination stopped without a new cursor")
+            seen_cursors.add(after)
         numbers = {n["number"] for n in nodes if n["repository"]["nameWithOwner"].lower() == self.repo.lower()}
         numbers |= {int(m) for m in CLOSING_RE.findall(body or "")}
         out = []
         for n in sorted(numbers):
-            labels = [l["name"] for l in self.api("/issues/%d" % n).get("labels", [])]
+            try:
+                issue = self.api("/issues/%d" % n)
+            except urllib.error.HTTPError as e:
+                if e.code == 404:
+                    continue
+                raise
+            labels = [l["name"] for l in issue.get("labels", [])]
             out.append({"number": n, "labels": labels, "approved": self.approved(n, labels, policy)})
         return out
 

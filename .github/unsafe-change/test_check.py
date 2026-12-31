@@ -2,7 +2,9 @@
 
 import contextlib
 import io
+import json
 import unittest
+import urllib.error
 
 import check
 
@@ -423,7 +425,10 @@ class CheckPr(unittest.TestCase):
                 if url == "https://api.github.com/graphql":
                     nodes = ([{"number": 12, "repository": {"nameWithOwner": "o/r"}}]
                              if issue_labels is not None else [])
-                    return {"data": {"repository": {"pullRequest": {"closingIssuesReferences": {"nodes": nodes}}}}}
+                    return {"data": {"repository": {"pullRequest": {"closingIssuesReferences": {
+                        "pageInfo": {"hasNextPage": False, "endCursor": None},
+                        "nodes": nodes,
+                    }}}}}
                 if url == "/issues/12":
                     return {"labels": [{"name": name} for name in (issue_labels or [])]}
                 if url == "/issues/7/events?per_page=100&page=1":
@@ -466,6 +471,119 @@ class CheckPr(unittest.TestCase):
                     issue_events=ev_labeled("alexsiri7")),
             7, POLICY, head_sha="EVT", base_sha="B0")
         self.assertEqual((code, problems), (0, []))
+
+    def test_closing_issues_paginates_graphql_references(self):
+        gh = check.GitHub("o/r", "t")
+        cursors = []
+
+        def api(url, data=None, raw=False):
+            if url == "/pulls/7":
+                return {"body": "", "labels": [],
+                        "head": {"sha": "EVT", "ref": "someone/fix"}, "base": {"sha": "B0"},
+                        "user": {"login": "someone"}}
+            if url == "https://api.github.com/graphql":
+                after = json.loads(data.decode())["variables"]["after"]
+                cursors.append(after)
+                if after is None:
+                    return {"data": {"repository": {"pullRequest": {"closingIssuesReferences": {
+                        "pageInfo": {"hasNextPage": True, "endCursor": "c1"},
+                        "nodes": [{"number": 10, "repository": {"nameWithOwner": "o/r"}},
+                                  {"number": 99, "repository": {"nameWithOwner": "other/repo"}}],
+                    }}}}}
+                if after == "c1":
+                    return {"data": {"repository": {"pullRequest": {"closingIssuesReferences": {
+                        "pageInfo": {"hasNextPage": False, "endCursor": "c2"},
+                        "nodes": [{"number": 25, "repository": {"nameWithOwner": "o/r"}}],
+                    }}}}}
+                raise AssertionError("unexpected cursor: %r" % (after,))
+            if url == "/issues/10":
+                return {"labels": []}
+            if url == "/issues/25":
+                return {"labels": [{"name": "archon:auto-approved"}]}
+            if url == "/compare/B0...EVT":
+                return {"merge_base_commit": {"sha": "MB"}, "files": [f("CLAUDE.md", "modified", added("x"))]}
+            raise AssertionError("unexpected api call: " + url)
+
+        gh.api = api
+        code, problems, _ = check.check_pr(gh, 7, POLICY, head_sha="EVT", base_sha="B0")
+        self.assertEqual(code, 1)
+        self.assertTrue(any("CLAUDE.md" in p for p in problems), problems)
+        self.assertEqual(cursors, [None, "c1"])
+
+    def test_closing_issues_fails_closed_on_partial_graphql_result(self):
+        cases = [
+            {"data": {"repository": {"pullRequest": {"closingIssuesReferences": {
+                "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}}}},
+             "errors": [{"message": "rate limited"}]},
+            {"data": {"repository": {"pullRequest": {"closingIssuesReferences": {"nodes": []}}}}},
+            {"data": {"repository": {"pullRequest": {"closingIssuesReferences": {
+                "pageInfo": {"hasNextPage": True, "endCursor": None}, "nodes": []}}}}},
+            {"data": {"repository": {"pullRequest": {"closingIssuesReferences": {
+                "pageInfo": {"hasNextPage": True, "endCursor": "c1"}, "nodes": []}}}}},
+        ]
+        for reply in cases:
+            gh = check.GitHub("o/r", "t")
+            gh.api = lambda url, data=None, raw=False, r=reply: r
+            with self.subTest(reply=reply):
+                with self.assertRaises((KeyError, RuntimeError)):
+                    gh.closing_issues(7, "", POLICY)
+
+    def test_unknown_closing_issue_in_body_is_not_screened_while_other_errors_fail_closed(self):
+        def make_gh(body, issue_replies):
+            gh = check.GitHub("o/r", "t")
+
+            def api(url, data=None, raw=False):
+                if url == "/pulls/7":
+                    return {"body": body, "labels": [],
+                            "head": {"sha": "EVT", "ref": "someone/fix"}, "base": {"sha": "B0"},
+                            "user": {"login": "someone"}}
+                if url == "https://api.github.com/graphql":
+                    return {"data": {"repository": {"pullRequest": {"closingIssuesReferences": {
+                        "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}}}}}
+                if url in issue_replies:
+                    res = issue_replies[url]
+                    if isinstance(res, Exception):
+                        raise res
+                    return res
+                if url == "/compare/B0...EVT":
+                    return {"merge_base_commit": {"sha": "MB"}, "files": [f("CLAUDE.md", "modified", added("x"))]}
+                raise AssertionError("unexpected api call: " + url)
+
+            gh.api = api
+            return gh
+
+        def http_err(code, url="/issues/99999"):
+            return urllib.error.HTTPError(url, code, "err", {}, io.BytesIO(b""))
+
+        # Only a 404 issue in the body: counted as not screened, so a non-factory PR is not applicable.
+        code, problems, _ = check.check_pr(
+            make_gh("Closes #99999", {"/issues/99999": http_err(404)}),
+            7, POLICY, head_sha="EVT", base_sha="B0")
+        self.assertEqual((code, problems), (0, []))
+
+        # A 404 issue alongside a real screened issue still judges the PR.
+        code, problems, _ = check.check_pr(
+            make_gh("Closes #12, Closes #99999", {
+                "/issues/12": {"labels": [{"name": "archon:auto-approved"}]},
+                "/issues/99999": http_err(404),
+            }),
+            7, POLICY, head_sha="EVT", base_sha="B0")
+        self.assertEqual(code, 1)
+        self.assertTrue(any("CLAUDE.md" in p for p in problems), problems)
+
+        # Non-404 HTTP error on the issue lookup fails closed.
+        with self.assertRaises(urllib.error.HTTPError):
+            check.check_pr(make_gh("Closes #99999", {"/issues/99999": http_err(500)}),
+                          7, POLICY, head_sha="EVT", base_sha="B0")
+
+        # Even a 404 on /issues/{n}/events (approval lookup) fails closed.
+        with self.assertRaises(urllib.error.HTTPError):
+            check.check_pr(
+                make_gh("Closes #12", {
+                    "/issues/12": {"labels": [{"name": "archon:auto-approved"}, {"name": "archon:approved"}]},
+                    "/issues/12/events?per_page=100&page=1": http_err(404, "/issues/12/events"),
+                }),
+                7, POLICY, head_sha="EVT", base_sha="B0")
 
 if __name__ == "__main__":
     unittest.main()
