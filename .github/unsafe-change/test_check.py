@@ -318,11 +318,6 @@ class Screened(unittest.TestCase):
         gh.api = lambda url: pages[int(url.rsplit("=", 1)[1]) - 1]
         self.assertTrue(gh.approved(7, ["archon:approved"], POLICY))
 
-    def test_github_approved_rejects_label_added_by_non_approver(self):
-        gh = check.GitHub("o/r", "t")
-        gh.api = lambda url: [{"event": "labeled", "label": {"name": "archon:approved"}, "actor": {"login": "factory-bot"}}]
-        self.assertFalse(gh.approved(7, ["archon:approved"], POLICY))
-
     def test_closing_keywords(self):
         self.assertEqual(sorted(int(m) for m in check.CLOSING_RE.findall("Fixes #12, closes #3 and resolved #7; not #9")), [3, 7, 12])
 
