@@ -1,6 +1,6 @@
 // Headless smoke tests for Catscape.
 // Loads public/game.js in Node with stubbed DOM/canvas, then plays key routes.
-// Run: node tests/smoke.cjs
+// Run with the restricted Node --permission command in CLAUDE.md (Node >= 22.13, symlink check first).
 const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
 
 const src = fs.readFileSync(path.join(__dirname, '..', 'public', 'game.js'), 'utf8');
