@@ -25,7 +25,13 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
-      - run: node tests/smoke.cjs
+      # Least privilege: PR code runs here. --permission blocks child_process,
+      # workers, native addons and file writes; env -i keeps tokens out of
+      # process.env (network access is not restricted). The permission model
+      # follows symlinks out of the allowed directory, so refuse any first.
+      - run: |
+          test -z "$(find . -type l)"
+          env -i PATH="$PATH" CATSCAPE_SEED="${CATSCAPE_SEED:-}" node --permission --allow-fs-read="$PWD/public/*" --allow-fs-read="$PWD/tests/*" tests/smoke.cjs
 
   browser:
     # Serves public/ with the production _headers (tests/serve.mjs) and loads

@@ -35,12 +35,11 @@ Eight rooms on two floors: Bathroom, Bedroom, Landing and Study upstairs; Kitche
 ## Tests
 
 ```sh
-node tests/smoke.cjs                    # the game logic, headless in Node
 node tests/browser.mjs [screenshot-dir] # the real page in headless Chrome
 node tests/browser-cleanup.mjs          # browser.mjs stops Chrome and removes its profile
 ```
 
-`smoke.cjs` runs `public/game.js` headlessly in Node (stubbed canvas) and plays the key routes through every puzzle, plus a random-input fuzz of every room.
+`smoke.cjs` runs `public/game.js` headlessly in Node (stubbed canvas) and plays the key routes through every puzzle, plus a random-input fuzz of every room. Because it executes `public/game.js`, run it using the restricted `--permission` command in [CLAUDE.md](CLAUDE.md) (requires Node >= 22.13, checks for symlinks first, and does not restrict network access). Never run `browser.mjs` or `browser-cleanup.mjs` on someone else's unmerged PR outside a credential-free, network-isolated sandbox.
 
 `browser.mjs` serves `public/` with the `_headers` rules (like Cloudflare Pages) and loads the game in headless Chrome (Node >= 22, `CHROME_BIN` defaults to `google-chrome`). It fails on missing security headers, repo files being served, JS errors, CSP violations, fonts not loading or a blank canvas, and saves `title.png`, `playing.png` and `hint.png`. Pass a URL as the second argument to test a deployment, e.g. a Pages preview.
 

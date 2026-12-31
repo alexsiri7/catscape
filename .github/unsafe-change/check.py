@@ -4,7 +4,7 @@
 The factory (interstellarai.net ops/cron) screens issues that public
 channels file (site suggestions, Sentry events, ...) and labels the ones it
 lets an agent work `archon:auto-approved`. A PR that closes such an issue
-(without the owner's `archon:approved`) fails this check only if it does
+(without `archon:approved` added by one of the policy's `approvers`) fails this check only if it does
 something on the denylist in .github/unsafe-change.yml:
 
   1. touches CI/deploy/infra/agent-instruction paths (deny_paths + extra_deny_paths);
@@ -27,7 +27,7 @@ contents from the API as data.
 
 PRs that close no screened-only issue pass at once ("not applicable"), unless
 the PR is itself factory output (screened_branches / screened_authors)
-without the owner's approved_label, in which case it is still judged.
+without an approver's approved_label, in which case it is still judged.
 
 Usage (CI): GITHUB_TOKEN=... GITHUB_REPOSITORY=owner/repo PR_NUMBER=n \
             HEAD_SHA=... BASE_SHA=... check.py
@@ -395,22 +395,37 @@ def evaluate(files: list[dict], policy: dict, fetch=None) -> list[str]:
     return problems
 
 
+def approved_by(events: list[dict], label: str, approvers: list[str]) -> bool:
+    """Whether `label` is on, put there last by one of `approvers`.
+
+    events: the issue events API list, oldest first.
+    """
+    allowed = {a.lower() for a in approvers}
+    last = None
+    for e in events:
+        if (e.get("label") or {}).get("name") != label:
+            continue
+        if e.get("event") == "labeled":
+            last = ((e.get("actor") or {}).get("login") or "").lower()
+        elif e.get("event") == "unlabeled":
+            last = None
+    return last in allowed
+
+
 def screened(issues: list[dict], policy: dict) -> list[int]:
-    """Issues only automated screening vetted (no owner approval)."""
+    """Issues only automated screening vetted (no approval by an approver)."""
     screened_label = policy.get("screened_label", "archon:auto-approved")
-    approved_label = policy.get("approved_label", "archon:approved")
     return [i["number"] for i in issues
-            if screened_label in i["labels"] and approved_label not in i["labels"]]
+            if screened_label in i["labels"] and not i.get("approved", False)]
 
 
-def applies(pull: dict, nums: list[int], policy: dict) -> bool:
+def applies(pull: dict, nums: list[int], policy: dict, pr_approved: bool = False) -> bool:
     """Whether the denylist judges this PR: it closes a screened-only issue,
-    or it is factory output (screened_branches / screened_authors) without
-    approved_label on the PR itself."""
+    or it is factory output (screened_branches / screened_authors) that no
+    approver approved (pr_approved)."""
     if nums:
         return True
-    labels = [l["name"] for l in pull.get("labels") or []]
-    if policy.get("approved_label", "archon:approved") in labels:
+    if pr_approved:
         return False
     ref = (pull.get("head") or {}).get("ref") or ""
     author = (pull.get("user") or {}).get("login") or ""
@@ -449,7 +464,20 @@ class GitHub:
         c = self.api("/compare/%s...%s" % (base, head))
         return c["merge_base_commit"]["sha"], c["files"]
 
-    def closing_issues(self, pr: int, body: str) -> list[dict]:
+    def approved(self, n: int, labels: list[str], policy: dict) -> bool:
+        """Whether an approver put approved_label on issue or PR n."""
+        label = policy.get("approved_label", "archon:approved")
+        if label not in labels:
+            return False
+        events, page = [], 1
+        while True:
+            batch = self.api("/issues/%d/events?per_page=100&page=%d" % (n, page))
+            events += batch
+            if len(batch) < 100:
+                return approved_by(events, label, policy.get("approvers") or [])
+            page += 1
+
+    def closing_issues(self, pr: int, body: str, policy: dict) -> list[dict]:
         owner, name = self.repo.split("/", 1)
         q = {"query": "query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p)"
                       "{closingIssuesReferences(first:20){nodes{number repository{nameWithOwner}}}}}}",
@@ -458,15 +486,19 @@ class GitHub:
         nodes = gql["data"]["repository"]["pullRequest"]["closingIssuesReferences"]["nodes"]
         numbers = {n["number"] for n in nodes if n["repository"]["nameWithOwner"].lower() == self.repo.lower()}
         numbers |= {int(m) for m in CLOSING_RE.findall(body or "")}
-        return [{"number": n, "labels": [l["name"] for l in self.api("/issues/%d" % n).get("labels", [])]}
-                for n in sorted(numbers)]
+        out = []
+        for n in sorted(numbers):
+            labels = [l["name"] for l in self.api("/issues/%d" % n).get("labels", [])]
+            out.append({"number": n, "labels": labels, "approved": self.approved(n, labels, policy)})
+        return out
 
 def check_pr(gh: GitHub, pr: int, policy: dict, force: bool = False,
              head_sha: str | None = None, base_sha: str | None = None) -> tuple[int, list[str], str]:
     """(exit code, problems, summary line)."""
     pull = gh.api("/pulls/%d" % pr)
-    nums = screened(gh.closing_issues(pr, pull.get("body") or ""), policy)
-    if not force and not applies(pull, nums, policy):
+    nums = screened(gh.closing_issues(pr, pull.get("body") or "", policy), policy)
+    pr_labels = [l["name"] for l in pull.get("labels") or []]
+    if not force and not applies(pull, nums, policy, gh.approved(pr, pr_labels, policy)):
         return 0, [], ("unsafe-change: not applicable (the PR closes no issue that only "
                        "automated screening vetted and is not factory output)")
     # The file list, its patches and the contents all come from fixed commits
