@@ -1153,24 +1153,25 @@ function drawSolid(tx, ty){
   ctx.fillRect(x + 9 - (h % 4), y + 12 - (h % 2) * 2, 4, 1);
 }
 const BOOKS = ['#c0504d','#e0b040','#4f7fd6','#5cc46a','#d9d0c0','#8e5bb8','#e07b39'];
-function drawFurniture(c, tx, ty){
-  const x = tx*T, y = ty*T, same = (a, b) => tile(a, b) === c;
-  const top = !same(tx, ty-1), lft = !same(tx-1, ty), rgt = !same(tx+1, ty);
-  const f = (col, a, b, w, h) => { ctx.fillStyle = col; ctx.fillRect(x+a, y+b, w, h); };
-  if (c === 'B') {           // bed
+// draws a rectangle relative to the tile at (x, y)
+const painter = (x, y) => (col, a, b, w, h) => { ctx.fillStyle = col; ctx.fillRect(x+a, y+b, w, h); };
+const FURNITURE = {
+  B(f, { lft, rgt }){   // bed
     f('#5c3d28', 0, 11, T, 5);
     f('#efe6f4', 0, 0, T, 11);
     f('#5a6fd0', lft ? 8 : 0, 3, lft ? 8 : T, 8);
     f('#8093e6', lft ? 10 : 3, 5, 2, 2); f('#8093e6', lft ? 13 : 10, 8, 2, 1);
     if (lft) { f('#ffffff', 1, -1, 7, 5); f('#5c3d28', 0, -10, 3, 21); f('#7a5238', 0, -10, 3, 2); }
     if (rgt) f('#5c3d28', 13, -2, 3, 13);
-  } else if (c === 'S') {    // sofa
+  },
+  S(f, { lft, rgt }){   // sofa
     f('#2f6f6b', 0, 0, T, 14);
     f('#4aa39c', 1, 1, T-2, 5); f('#6cc4bc', 1, 1, T-2, 1);
     f('#1f4d4a', 0, 12, T, 2);
     if (lft) { f('#2f6f6b', 0, -5, 4, 8); f('#4aa39c', 1, -4, 2, 2); f('#3a2616', 1, 14, 2, 2); }
     if (rgt) { f('#2f6f6b', 12, -5, 4, 8); f('#4aa39c', 13, -4, 2, 2); f('#3a2616', 13, 14, 2, 2); }
-  } else if (c === 'C') {    // bookcase / wall cabinet
+  },
+  C(f, { x, y, tx, ty, top, lft, rgt }){   // bookcase / wall cabinet
     f('#5a3a26', 0, 0, T, T);
     const ix = lft ? 2 : 0, iw = T - ix - (rgt ? 2 : 0);
     f('#24160d', ix, top ? 2 : 0, iw, T - (top ? 2 : 0));
@@ -1186,34 +1187,44 @@ function drawFurniture(c, tx, ty){
       }
     }
     if (top) f('#8a6246', 0, 0, T, 2);
-  } else if (c === 'L') {    // dresser / TV stand
+  },
+  L(f, { top, lft, rgt }){   // dresser / TV stand
     f('#8a5a34', 0, 0, T, T);
     if (top) f('#b07a4a', 0, 0, T, 2);
     f('#6a4226', 0, 8, T, 1); f('#6a4226', 0, 15, T, 1);
     if (lft) f('#6a4226', 0, 0, 1, T); if (rgt) f('#6a4226', T-1, 0, 1, T);
     f('#ffd35a', 7, 4, 2, 1); f('#ffd35a', 7, 11, 2, 1);
-  } else if (c === 'F') {    // fridge
+  },
+  F(f, { top, lft, rgt }){   // fridge
     f('#dfe7ea', 0, 0, T, T);
     if (top) f('#f4f8fa', 0, 0, T, 2);
     if (lft) { f('#b9c4c9', 0, 0, 1, T); f('#9aa6ab', 3, 4, 1, 7); }
     if (rgt) f('#b9c4c9', T-1, 0, 1, T);
     if (top) f('#9aa6ab', 0, 12, T, 1);
     if (top && rgt) { f('#ff6b6b', 8, 5, 2, 2); f('#6bd0ff', 11, 8, 2, 2); }
-  } else if (c === 'U') {    // kitchen counter
+  },
+  U(f, { top }){   // kitchen counter
     f('#9b7a58', 0, 0, T, T);
     if (top) { f('#c9c3b8', 0, 0, T, 3); f('#8f897f', 0, 3, T, 1); }
     f('#6f5238', 8, top ? 5 : 0, 1, T); f('#6f5238', 0, 15, T, 1);
     f('#e8dcc0', 6, top ? 8 : 5, 1, 2); f('#e8dcc0', 10, top ? 8 : 5, 1, 2);
-  } else if (c === 'A') {    // bath rim
+  },
+  A(f, { tx, ty }){   // bath rim
     f('#eef2f4', 0, 0, T, T);
     f('#ffffff', 0, 0, T, 2);
     f('#c9d3d8', 0, T-3, T, 3);
     if (tile(tx+1, ty) === '~' || tile(tx+1, ty+1) === '~') f('#d7e0e4', T-3, 2, 3, T-2);
     if (tile(tx-1, ty) === '~' || tile(tx-1, ty+1) === '~') f('#d7e0e4', 0, 2, 3, T-2);
-  } else if (c === 'H') {    // stool
+  },
+  H(f){   // stool
     f('#9b6b43', 1, 0, 14, 3); f('#c99a68', 1, 0, 14, 1);
     f('#6a4428', 2, 3, 2, 13); f('#6a4428', 12, 3, 2, 13); f('#6a4428', 3, 10, 10, 1);
-  }
+  },
+};
+function drawFurniture(c, tx, ty){
+  const x = tx*T, y = ty*T, same = (a, b) => tile(a, b) === c;
+  const top = !same(tx, ty-1), lft = !same(tx-1, ty), rgt = !same(tx+1, ty);
+  FURNITURE[c](painter(x, y), { x, y, tx, ty, top, lft, rgt });
 }
 function drawTable(tx, ty){
   const x = tx*T, y = ty*T;
@@ -1435,55 +1446,62 @@ function drawDepth(){
     }
 }
 
+const HAZARDS = {
+  '*'(f, { x, y }){   // cactus in a pot
+    f('#b0583a', 4, 11, 8, 5); f('#d07050', 4, 11, 8, 1);
+    f('#3f9a4e', 6, 2, 4, 9); f('#3f9a4e', 3, 5, 2, 4); f('#3f9a4e', 11, 4, 2, 4); f('#3f9a4e', 4, 8, 2, 1); f('#3f9a4e', 10, 7, 1, 1);
+    f('#6fd07a', 7, 2, 1, 8);
+    ctx.fillStyle = '#f4f1d0';
+    for (const [a, b] of [[5,3],[10,4],[5,7],[10,9],[2,6],[13,5],[8,1]]) ctx.fillRect(x+a, y+b, 1, 1);
+  },
+  e(f, { x, y, tx }){   // sparking cable
+    ctx.fillStyle = '#15151c';
+    for (let i = 0; i < T; i++) ctx.fillRect(x+i, y + 14 + Math.round(Math.sin((tx*T + i) / 3)), 1, 1);
+    if (sparkOn()) {
+      ctx.fillStyle = 'rgba(140,200,255,.25)'; ctx.fillRect(x, y+8, T, 8);
+      for (let i = 0; i < 7; i++) { ctx.fillStyle = Math.random() < .5 ? '#fff27a' : '#ffffff'; ctx.fillRect(x + Math.random()*T, y + 8 + Math.random()*7, 1, 1); }
+    } else if (sparkWarn() && frame % 8 < 4) { ctx.fillStyle = '#fff27a'; ctx.fillRect(x + (frame*7 % T), y+13, 1, 1); }
+  },
+  h(f, { x, y }){   // hob on the counter
+    f('#2a2a30', 1, 13, 14, 3); f('#555560', 3, 14, 3, 1); f('#555560', 10, 14, 3, 1);
+    if (hobOn()) {
+      for (let i = 0; i < 6; i++) {
+        const fh = 4 + ((frame >> 2) + i * 3) % 5;
+        ctx.fillStyle = i % 2 ? '#ffb040' : '#ff6b3a'; ctx.fillRect(x + 2 + i*2, y + 13 - fh, 2, fh);
+        ctx.fillStyle = '#fff27a'; ctx.fillRect(x + 2 + i*2, y + 12, 1, 1);
+      }
+    } else if (hobWarn()) { ctx.fillStyle = frame % 10 < 5 ? '#ff3a3a' : '#7a1e1e'; ctx.fillRect(x+2, y+13, 12, 1); }
+  },
+  g(f, { x, y, tx, ty }){   // desk fan
+    const fan = fans.find(o => o.tx === tx && o.ty === ty), on = fan && fan.on;
+    f('#4a4a55', 5, 14, 7, 2); f('#6a6a78', 8, 9, 2, 5);
+    f('#9aa4b0', 3, 1, 10, 9); f('#2a2e38', 4, 2, 8, 7);
+    const ph = on ? (frame >> 1) % 2 : 0;
+    ctx.fillStyle = '#d7dee6';
+    if (ph) { ctx.fillRect(x+7, y+2, 2, 7); ctx.fillRect(x+4, y+5, 8, 1); } else { ctx.fillRect(x+5, y+3, 2, 2); ctx.fillRect(x+9, y+6, 2, 2); ctx.fillRect(x+9, y+3, 2, 2); ctx.fillRect(x+5, y+6, 2, 2); }
+    f(on ? '#6bffb0' : '#ff6b6b', 11, 14, 1, 1);
+  },
+  Z(f){   // thermostat
+    f('#e8e0d0', 4, 3, 8, 11); f('#b8b0a0', 4, 13, 8, 1);
+    f('#20243a', 5, 5, 6, 4);
+    if (story.heatingOn) { f('#ffb040', 7, 6, 2, 2); f('#ff6b3a', 7, 7, 2, 1); } else { f('#3a4058', 6, 7, 4, 1); }
+    f('#8a8378', 7, 10, 2, 2);
+    if (!story.heatingOn && (frame >> 5) & 1) f('#ff6b3a', 11, 3, 1, 1);
+  },
+  R(f, { x, y }){   // radiator with valve
+    const hot = story.valveOpen && story.heatingOn;
+    f('#8a8f98', 1, 30, 2, 2); f('#8a8f98', 21, 30, 2, 2);
+    for (let i = 0; i < 7; i++) { f(hot ? '#ffc8a0' : '#e6e9ee', 1 + i*3, 8, 2, 22); f(hot ? '#e89a70' : '#b9bfc8', 1 + i*3, 8, 1, 22); }
+    f(hot ? '#d8845a' : '#a0a6b0', 1, 12, 21, 1); f(hot ? '#d8845a' : '#a0a6b0', 1, 26, 21, 1);
+    f('#8a8f98', 22, 24, 6, 2); f('#8a8f98', 27, 24, 2, 8);
+    f(story.valveOpen ? '#6bffb0' : '#ff6b6b', 24, 19, 5, 3); f('#5a5f68', 26, 22, 1, 2);
+    if (hot) for (let i = 0; i < 5; i++) { ctx.fillStyle = 'rgba(255,190,140,.5)'; ctx.fillRect(x + 3 + i*4 + Math.round(Math.sin((frame + i*9) / 6)), y + 6 - ((frame + i*7) % 14), 1, 2); }
+  },
+};
 function drawHazards(){
   for (const [tx, ty] of tilesOf('*eghZR')) {
     const c = grid[ty][tx], x = tx*T, y = ty*T;
-    const f = (col, a, b, w, h) => { ctx.fillStyle = col; ctx.fillRect(x+a, y+b, w, h); };
-    if (c === '*') {          // cactus in a pot
-      f('#b0583a', 4, 11, 8, 5); f('#d07050', 4, 11, 8, 1);
-      f('#3f9a4e', 6, 2, 4, 9); f('#3f9a4e', 3, 5, 2, 4); f('#3f9a4e', 11, 4, 2, 4); f('#3f9a4e', 4, 8, 2, 1); f('#3f9a4e', 10, 7, 1, 1);
-      f('#6fd07a', 7, 2, 1, 8);
-      ctx.fillStyle = '#f4f1d0';
-      for (const [a, b] of [[5,3],[10,4],[5,7],[10,9],[2,6],[13,5],[8,1]]) ctx.fillRect(x+a, y+b, 1, 1);
-    } else if (c === 'e') {   // sparking cable
-      ctx.fillStyle = '#15151c';
-      for (let i = 0; i < T; i++) ctx.fillRect(x+i, y + 14 + Math.round(Math.sin((tx*T + i) / 3)), 1, 1);
-      if (sparkOn()) {
-        ctx.fillStyle = 'rgba(140,200,255,.25)'; ctx.fillRect(x, y+8, T, 8);
-        for (let i = 0; i < 7; i++) { ctx.fillStyle = Math.random() < .5 ? '#fff27a' : '#ffffff'; ctx.fillRect(x + Math.random()*T, y + 8 + Math.random()*7, 1, 1); }
-      } else if (sparkWarn() && frame % 8 < 4) { ctx.fillStyle = '#fff27a'; ctx.fillRect(x + (frame*7 % T), y+13, 1, 1); }
-    } else if (c === 'h') {   // hob on the counter
-      f('#2a2a30', 1, 13, 14, 3); f('#555560', 3, 14, 3, 1); f('#555560', 10, 14, 3, 1);
-      if (hobOn()) {
-        for (let i = 0; i < 6; i++) {
-          const fh = 4 + ((frame >> 2) + i * 3) % 5;
-          ctx.fillStyle = i % 2 ? '#ffb040' : '#ff6b3a'; ctx.fillRect(x + 2 + i*2, y + 13 - fh, 2, fh);
-          ctx.fillStyle = '#fff27a'; ctx.fillRect(x + 2 + i*2, y + 12, 1, 1);
-        }
-      } else if (hobWarn()) { ctx.fillStyle = frame % 10 < 5 ? '#ff3a3a' : '#7a1e1e'; ctx.fillRect(x+2, y+13, 12, 1); }
-    } else if (c === 'g') {   // desk fan
-      const fan = fans.find(o => o.tx === tx && o.ty === ty), on = fan && fan.on;
-      f('#4a4a55', 5, 14, 7, 2); f('#6a6a78', 8, 9, 2, 5);
-      f('#9aa4b0', 3, 1, 10, 9); f('#2a2e38', 4, 2, 8, 7);
-      const ph = on ? (frame >> 1) % 2 : 0;
-      ctx.fillStyle = '#d7dee6';
-      if (ph) { ctx.fillRect(x+7, y+2, 2, 7); ctx.fillRect(x+4, y+5, 8, 1); } else { ctx.fillRect(x+5, y+3, 2, 2); ctx.fillRect(x+9, y+6, 2, 2); ctx.fillRect(x+9, y+3, 2, 2); ctx.fillRect(x+5, y+6, 2, 2); }
-      f(on ? '#6bffb0' : '#ff6b6b', 11, 14, 1, 1);
-    } else if (c === 'Z') {   // thermostat
-      f('#e8e0d0', 4, 3, 8, 11); f('#b8b0a0', 4, 13, 8, 1);
-      f('#20243a', 5, 5, 6, 4);
-      if (story.heatingOn) { f('#ffb040', 7, 6, 2, 2); f('#ff6b3a', 7, 7, 2, 1); } else { f('#3a4058', 6, 7, 4, 1); }
-      f('#8a8378', 7, 10, 2, 2);
-      if (!story.heatingOn && (frame >> 5) & 1) f('#ff6b3a', 11, 3, 1, 1);
-    } else if (c === 'R') {   // radiator with valve
-      const hot = story.valveOpen && story.heatingOn;
-      f('#8a8f98', 1, 30, 2, 2); f('#8a8f98', 21, 30, 2, 2);
-      for (let i = 0; i < 7; i++) { f(hot ? '#ffc8a0' : '#e6e9ee', 1 + i*3, 8, 2, 22); f(hot ? '#e89a70' : '#b9bfc8', 1 + i*3, 8, 1, 22); }
-      f(hot ? '#d8845a' : '#a0a6b0', 1, 12, 21, 1); f(hot ? '#d8845a' : '#a0a6b0', 1, 26, 21, 1);
-      f('#8a8f98', 22, 24, 6, 2); f('#8a8f98', 27, 24, 2, 8);
-      f(story.valveOpen ? '#6bffb0' : '#ff6b6b', 24, 19, 5, 3); f('#5a5f68', 26, 22, 1, 2);
-      if (hot) for (let i = 0; i < 5; i++) { ctx.fillStyle = 'rgba(255,190,140,.5)'; ctx.fillRect(x + 3 + i*4 + Math.round(Math.sin((frame + i*9) / 6)), y + 6 - ((frame + i*7) % 14), 1, 2); }
-    }
+    HAZARDS[c](painter(x, y), { x, y, tx, ty });
   }
 }
 function drawWater(){
