@@ -13,7 +13,10 @@ name: unsafe-change
 
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened, edited, ready_for_review]
+    # Any label change re-judges the head, so withdrawing an approval cannot leave
+    # a green result behind. Do not filter by label name with a job `if`: a
+    # skipped job reports success.
+    types: [opened, synchronize, reopened, edited, ready_for_review, labeled, unlabeled]
 
 permissions:
   contents: read
