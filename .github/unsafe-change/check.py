@@ -397,7 +397,9 @@ def evaluate(files: list[dict], policy: dict, fetch=None) -> list[str]:
         if not pats and not is_mig:
             continue
         prev = f.get("previous_filename")
-        prev_scanned = bool(code_patterns.get(_extension(prev))) or any(glob_match(prev, g) for g in mig.get("paths", [])) if prev else True
+        prev_scanned = not prev or (
+            (not pats or code_patterns.get(_extension(prev)) == pats)
+            and (not is_mig or any(glob_match(prev, g) for g in mig.get("paths", []))))
         if f.get("patch") is not None and prev_scanned:
             added = _patch_added(f["patch"])
         elif status == "renamed" and not f.get("changes") and prev_scanned:
