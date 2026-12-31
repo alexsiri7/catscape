@@ -2,7 +2,9 @@
 
 import contextlib
 import io
+import json
 import unittest
+import urllib.error
 
 import check
 
@@ -19,6 +21,13 @@ def f(path, status="added", patch=None, **kw):
 
 def added(*lines):
     return "@@ -0,0 +1,%d @@\n" % len(lines) + "\n".join("+" + l for l in lines)
+
+
+def closing_refs(numbers, next_cursor=None):
+    """The GraphQL reply for one page of a PR's linked issues."""
+    return {"data": {"repository": {"pullRequest": {"closingIssuesReferences": {
+        "pageInfo": {"hasNextPage": next_cursor is not None, "endCursor": next_cursor},
+        "nodes": [{"number": n, "repository": {"nameWithOwner": "o/r"}} for n in numbers]}}}}}
 
 
 def ev(files, contents=None):
@@ -421,9 +430,7 @@ class CheckPr(unittest.TestCase):
                 if url == "/pulls/7":
                     return pull
                 if url == "https://api.github.com/graphql":
-                    nodes = ([{"number": 12, "repository": {"nameWithOwner": "o/r"}}]
-                             if issue_labels is not None else [])
-                    return {"data": {"repository": {"pullRequest": {"closingIssuesReferences": {"nodes": nodes}}}}}
+                    return closing_refs([12] if issue_labels is not None else [])
                 if url == "/issues/12":
                     return {"labels": [{"name": name} for name in (issue_labels or [])]}
                 if url == "/issues/7/events?per_page=100&page=1":
@@ -466,6 +473,58 @@ class CheckPr(unittest.TestCase):
                     issue_events=ev_labeled("alexsiri7")),
             7, POLICY, head_sha="EVT", base_sha="B0")
         self.assertEqual((code, problems), (0, []))
+
+
+class ClosingIssues(unittest.TestCase):
+    def test_screened_issues_are_found_on_every_page(self):
+        pages = {None: closing_refs([1, 2], next_cursor="C1"), "C1": closing_refs([3])}
+        gh = check.GitHub("o/r", "t")
+
+        def api(url, data=None):
+            if url == "https://api.github.com/graphql":
+                return pages[json.loads(data)["variables"]["after"]]
+            return {"labels": [{"name": "archon:auto-approved"}] if url in ("/issues/1", "/issues/3") else []}
+        gh.api = api
+        self.assertEqual(check.screened(gh.closing_issues(7, "", POLICY), POLICY), [1, 3])
+
+    def closing_with_unreadable_issue(self, status, unreadable="99"):
+        """closing_issues for a body naming screened #12 and an issue whose read fails with status."""
+        gh = check.GitHub("o/r", "t")
+
+        def api(url, data=None):
+            if url == "https://api.github.com/graphql":
+                return closing_refs([])
+            if url == "/issues/" + unreadable:
+                raise urllib.error.HTTPError(url, status, "", {}, None)
+            return {"labels": [{"name": "archon:auto-approved"}]}
+        gh.api = api
+        return gh.closing_issues(7, "Fixes #%s, fixes #12" % unreadable, POLICY)
+
+    def test_an_issue_that_does_not_exist_is_not_screened(self):
+        for status in (404, 410):
+            with self.subTest(status=status):
+                self.assertEqual(check.screened(self.closing_with_unreadable_issue(status), POLICY), [12])
+
+    def test_an_overlong_issue_number_does_not_stop_the_lookup(self):
+        for digits in (4300, 5000):  # GitHub answers 414 to the first; int() refuses the second
+            with self.subTest(digits=digits):
+                self.assertEqual(check.screened(self.closing_with_unreadable_issue(414, "9" * digits), POLICY), [12])
+
+    def test_a_zero_padded_reference_to_a_screened_issue_is_judged(self):
+        gh = check.GitHub("o/r", "t")
+
+        def api(url, data=None):
+            if url == "https://api.github.com/graphql":
+                return closing_refs([])
+            return {"labels": [{"name": "archon:auto-approved"}] if url == "/issues/44" else []}
+        gh.api = api
+        self.assertEqual(check.screened(gh.closing_issues(7, "Fixes #" + "44".zfill(11), POLICY), POLICY), [44])
+
+    def test_an_issue_that_cannot_be_read_fails_the_check(self):
+        for status in (403, 500):
+            with self.subTest(status=status), self.assertRaises(urllib.error.HTTPError):
+                self.closing_with_unreadable_issue(status)
+
 
 if __name__ == "__main__":
     unittest.main()
