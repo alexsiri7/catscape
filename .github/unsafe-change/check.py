@@ -477,20 +477,40 @@ class GitHub:
                 return approved_by(events, label, policy.get("approvers") or [])
             page += 1
 
-    def closing_issues(self, pr: int, body: str, policy: dict) -> list[dict]:
+    def linked_issues(self, pr: int) -> set[int]:
+        """Every issue of this repo that GitHub links the PR to, from its body or the sidebar."""
         owner, name = self.repo.split("/", 1)
-        q = {"query": "query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p)"
-                      "{closingIssuesReferences(first:20){nodes{number repository{nameWithOwner}}}}}}",
-             "variables": {"o": owner, "n": name, "p": pr}}
-        gql = self.api("https://api.github.com/graphql", json.dumps(q).encode())
-        nodes = gql["data"]["repository"]["pullRequest"]["closingIssuesReferences"]["nodes"]
-        numbers = {n["number"] for n in nodes if n["repository"]["nameWithOwner"].lower() == self.repo.lower()}
-        numbers |= {int(m) for m in CLOSING_RE.findall(body or "")}
+        query = ("query($o:String!,$n:String!,$p:Int!,$after:String){repository(owner:$o,name:$n){pullRequest(number:$p)"
+                 "{closingIssuesReferences(first:100,after:$after){pageInfo{hasNextPage endCursor}"
+                 "nodes{number repository{nameWithOwner}}}}}}")
+        numbers, after = set(), None
+        while True:
+            q = {"query": query, "variables": {"o": owner, "n": name, "p": pr, "after": after}}
+            gql = self.api("https://api.github.com/graphql", json.dumps(q).encode())
+            refs = gql["data"]["repository"]["pullRequest"]["closingIssuesReferences"]
+            numbers |= {n["number"] for n in refs["nodes"]
+                        if n["repository"]["nameWithOwner"].lower() == self.repo.lower()}
+            if not refs["pageInfo"]["hasNextPage"]:
+                return numbers
+            after = refs["pageInfo"]["endCursor"]
+
+    def issue_labels(self, n: int) -> list[str]:
+        """Label names of issue n; none if there is no such issue, since a PR body can name any number."""
+        try:
+            return [l["name"] for l in self.api("/issues/%d" % n).get("labels", [])]
+        except urllib.error.HTTPError as e:
+            if e.code in (404, 410):  # 410: the issue was deleted
+                return []
+            raise
+
+    def closing_issues(self, pr: int, body: str, policy: dict) -> list[dict]:
+        numbers = self.linked_issues(pr) | {int(m) for m in CLOSING_RE.findall(body or "")}
         out = []
         for n in sorted(numbers):
-            labels = [l["name"] for l in self.api("/issues/%d" % n).get("labels", [])]
+            labels = self.issue_labels(n)
             out.append({"number": n, "labels": labels, "approved": self.approved(n, labels, policy)})
         return out
+
 
 def check_pr(gh: GitHub, pr: int, policy: dict, force: bool = False,
              head_sha: str | None = None, base_sha: str | None = None) -> tuple[int, list[str], str]:
