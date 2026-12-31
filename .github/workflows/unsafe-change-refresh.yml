@@ -6,6 +6,14 @@
 # a PR's sidebar. Both events run the default branch's code; PRs are only read
 # from the API as data. A separate workflow because re-running needs
 # actions: write, and unsafe-change keeps a read-only token.
+#
+# Two GitHub limits leave a stale pass in place until someone acts:
+# - A re-run is refused 30 days after the run first started, or after 50
+#   re-runs. This job then goes red and names the PR. Add or remove any label
+#   on that PR: that starts a new unsafe-change run.
+# - In a public repository, scheduled workflows are disabled after 60 days
+#   without repository activity, with no red job to show it. Re-enable this
+#   workflow from the Actions tab; its next run catches up.
 name: unsafe-change-refresh
 
 on:
