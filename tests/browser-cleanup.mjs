@@ -74,6 +74,7 @@ for (const [name, script, bin, env] of [
     for (let i = 0; i < 20 && alive(helperPid); i++) await sleep(100);
     if (alive(helperPid)) { failures.push(`${name}: Chrome helper (pid ${helperPid}) is still running`); try { process.kill(helperPid, 'SIGKILL'); } catch {} }
   }
+  else if (bin === stub) failures.push(`${name}: the Chrome stub never started`);
   const left = readdirSync(tmp).filter((f) => f.startsWith('catscape-'));
   if (left.length) failures.push(`${name}: profile directory ${left.join(', ')} was left behind`);
 }
