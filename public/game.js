@@ -1499,7 +1499,7 @@ const HAZARDS = {
   },
 };
 function drawHazards(){
-  for (const [tx, ty] of tilesOf('*eghZR')) {
+  for (const [tx, ty] of tilesOf(Object.keys(HAZARDS).join(''))) {
     const c = grid[ty][tx], x = tx*T, y = ty*T;
     HAZARDS[c](painter(x, y), { x, y, tx, ty });
   }

@@ -680,12 +680,15 @@ test('maps follow the layout rules', () => {
     r.map.forEach((line, row) => assert.equal(line.length, 20, `${id}: width of row ${row}`));
   }
   assert.equal(new Set(rooms.map(([, r]) => `${r.gx},${r.gy}`)).size, rooms.length, 'two rooms share a grid position');
+  // Openings are judged on the parsed grid, where start, box, fish and the like have become '.'.
+  fresh();
+  const grids = Object.fromEntries(rooms.map(([id]) => { t.enterRoom(id, P().x, P().y, 1); return [id, t.cur.grid]; }));
   for (const [id, r] of rooms)
     for (const [dx, edge, facing] of [[-1, 0, 19], [1, 19, 0]]) {
       const next = rooms.find(([, o]) => o.gx === r.gx + dx && o.gy === r.gy);
-      r.map.forEach((line, row) => {
+      grids[id].forEach((line, row) => {
         const open = line[edge] === '.';
-        if (next) assert.equal(open, next[1].map[row][facing] === '.', `${id} and ${next[0]}: openings differ on row ${row}`);
+        if (next) assert.equal(open, grids[next[0]][row][facing] === '.', `${id} and ${next[0]}: openings differ on row ${row}`);
         else assert.ok(!open, `${id}: row ${row} opens onto no room`);
       });
     }
