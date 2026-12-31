@@ -166,6 +166,23 @@ class Fails(unittest.TestCase):
         ]:
             self.assertFlags([f(path, "modified", added("fn ok() {}", line))], needle="process/env/socket")
 
+    def test_runtime_escape_primitives_in_added_lines(self):
+        for line in [
+            "globalThis['proc'+'ess'].getBuiltinModule('chi'+'ld_process')",
+            "const p = process; p.getBuiltinModule(name)",
+            "process.binding('spawn_sync')",
+            "process.mainModule.require(x)",
+            "spawn('sh', ['-c', cmd])",
+            "vm.runInThisContext(code)",
+            "require(name)",
+            "import(name)",
+        ]:
+            with self.subTest(line=line):
+                self.assertTrue(ev([f("tests/smoke.cjs", "modified", added(line))]))
+
+    def test_browser_cleanup_is_held(self):
+        self.assertTrue(ev([f("tests/browser-cleanup.mjs", "modified", added("// x"))]))
+
     def test_harmless_lookalikes_pass(self):
         self.assertEqual(ev([f("public/game.js", "modified", added(
             "const env = { fog: 0x0b1030 };",
