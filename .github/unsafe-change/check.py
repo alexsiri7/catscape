@@ -317,9 +317,9 @@ def _check_manifest(path: str, status: str, previous_filename: str | None, get) 
     return dependency_problems(path, base_text, head_text)
 
 
-def _check_code_patterns(path: str, pats: list[str], added: list[str]) -> list[str]:
+def _check_code_patterns(path: str, pats: list[str], added: list[str], flags: int = 0) -> list[str]:
     for pat in pats:
-        line = next((l for l in added if re.search(pat, l)), None)
+        line = next((l for l in added if re.search(pat, l, flags)), None)
         if line is not None:
             return ["%s: adds process/env/socket code (%s): %.80s" % (path, pat, line.strip())]
     return []
@@ -389,7 +389,7 @@ def evaluate(files: list[dict], policy: dict, fetch=None) -> list[str]:
                 problems.append("%s: no diff and could not read the file (%s)" % (path, e))
                 continue
             added = (text or "").splitlines()
-        problems += _check_code_patterns(path, pats, added)
+        problems += _check_code_patterns(path, pats, added, re.I if ext == "html" else 0)
         if is_mig:
             problems += _check_migration(path, added, mig)
     return problems

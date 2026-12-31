@@ -79,9 +79,13 @@ code_patterns:
   - \bprocess\s*\[
   - \{[^}]*\benv\b[^}]*\}\s*=\s*process
   - (require|import)\s*\(\s*[^)]*[\'\"]\s*\+
-  - \blocation\s*(\.\s*(href|assign|replace)\b|\[)
-  - \bwindow\.open\s*\(
+  - (?:(?<![\w.$])|\b(?:window|top|parent|self|document|globalThis|this|contentWindow|opener|frames(?:\s*\[[^\]]*\])?)\s*\.\s*)location\s*(?:\.\s*(?:href|assign|replace)\b|\[|=(?![=>]))
+  - \b(window|top|parent|self|document|globalThis|this|contentWindow|opener)\s*\[\s*['"]location['"]\s*\]
+  - \b(window|top|parent|self|globalThis)\.open\s*\(
   - \bdocument\.write
+  - \b((inner|outer)HTML|insertAdjacentHTML)\b
+  - \beval\s*\)?\s*\(
+  - \b(new\s+Function\b|Function\s*\()
   mjs: *id001
   cjs: *id001
   jsx: *id001
@@ -94,7 +98,12 @@ code_patterns:
   bash: *id002
   html:
   - http-equiv\s*=\s*[\'"]?\s*refresh
-  - <script[^>]+src\s*=\s*[\'\"]\s*(https?:)?//
+  - <script[^>]+src\s*=\s*[\'"]?\s*(?:https?:|//|data:|javascript:|blob:)
+  - <script(?![^>]*\ssrc\s*=)[\s>/]
+  - (?:^|[\s</])on[a-z]+\s*=
+  - (?:^|[\s</])style\s*=
+  - <style[\s>/]
+  - (?:^|[\s</])href\s*=\s*[\'"]?\s*(?:https?:|//|javascript:|data:)
 migrations:
   paths:
   - '*.sql'
