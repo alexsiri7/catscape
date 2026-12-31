@@ -33,6 +33,8 @@ Usage (CI): GITHUB_TOKEN=... GITHUB_REPOSITORY=owner/repo PR_NUMBER=n \
             HEAD_SHA=... BASE_SHA=... check.py
 Dry run:    check.py --dry-run [--policy FILE] PR... (uses `gh auth token`,
             treats every PR as screened; prints the verdict per PR)
+Refresh:    GITHUB_TOKEN=... GITHUB_REPOSITORY=owner/repo check.py --refresh
+            (re-runs the passing check of every open PR that would now fail)
 """
 
 from __future__ import annotations
@@ -450,6 +452,16 @@ class GitHub:
         with urllib.request.urlopen(req, timeout=30) as r:
             return r.read().decode() if raw else json.load(r)
 
+    def paged(self, url: str) -> list[dict]:
+        """Every item of a list endpoint; url must ask for per_page=100."""
+        items, page = [], 1
+        while True:
+            batch = self.api("%s&page=%d" % (url, page))
+            items += batch
+            if len(batch) < 100:
+                return items
+            page += 1
+
     def content(self, path: str, ref: str) -> str | None:
         try:
             return self.api("/contents/%s?ref=%s" % (urllib.parse.quote(path), ref), raw=True)
@@ -469,13 +481,8 @@ class GitHub:
         label = policy.get("approved_label", "archon:approved")
         if label not in labels:
             return False
-        events, page = [], 1
-        while True:
-            batch = self.api("/issues/%d/events?per_page=100&page=%d" % (n, page))
-            events += batch
-            if len(batch) < 100:
-                return approved_by(events, label, policy.get("approvers") or [])
-            page += 1
+        events = self.paged("/issues/%d/events?per_page=100" % n)
+        return approved_by(events, label, policy.get("approvers") or [])
 
     def closing_issues(self, pr: int, body: str, policy: dict) -> list[dict]:
         owner, name = self.repo.split("/", 1)
@@ -531,6 +538,48 @@ def dry_run(gh: GitHub, prs: list[str], policy: dict) -> None:
     print("%d of %d would be held" % (held, len(prs)))
 
 
+def newest_run(gh: GitHub, pull: dict) -> dict | None:
+    """The PR's last started unsafe-change run on its head commit.
+
+    Matched by the workflow's run-name, since PRs can share a head commit.
+    Ordered by run_started_at, which a re-run resets; created_at stays.
+    """
+    runs = gh.api("/actions/workflows/unsafe-change.yml/runs?per_page=100&head_sha=%s"
+                  % pull["head"]["sha"])["workflow_runs"]
+    title = "unsafe-change #%d" % pull["number"]
+    return max((r for r in runs if r["display_title"] == title),
+               key=lambda r: r["run_started_at"], default=None)
+
+
+def still_passes(gh: GitHub, pr: int, policy: dict) -> bool:
+    try:
+        return check_pr(gh, pr, policy)[0] == 0
+    except Exception as e:  # noqa: BLE001 — a PR that cannot be judged fails closed
+        print("#%d could not be judged (%s)" % (pr, type(e).__name__))
+        return False
+
+
+def refresh(gh: GitHub, policy: dict) -> int:
+    """Re-run the newest run of each open PR where it passed but would now fail.
+
+    Only those: GitHub allows 50 re-runs per run. Returns 1 if any PR could
+    not be refreshed.
+    """
+    failed = 0
+    for pull in gh.paged("/pulls?state=open&per_page=100"):
+        n = pull["number"]
+        try:
+            run = newest_run(gh, pull)
+            if run is None or run["conclusion"] != "success" or still_passes(gh, n, policy):
+                continue
+            gh.api("/actions/runs/%d/rerun" % run["id"], data=b"", raw=True)
+            print("#%d no longer passes: re-ran run %d" % (n, run["id"]))
+        except Exception as e:  # noqa: BLE001 — one PR's failure must not leave the others stale
+            print("#%d could not be refreshed (%s)" % (n, type(e).__name__))
+            failed = 1
+    return failed
+
+
 def main(argv: list[str]) -> int:
     if argv[:1] == ["--dry-run"]:
         args = argv[1:]
@@ -545,6 +594,8 @@ def main(argv: list[str]) -> int:
         dry_run(GitHub(repo, token), args, policy)
         return 0
     gh = GitHub(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_TOKEN"])
+    if argv[:1] == ["--refresh"]:
+        return refresh(gh, load_policy())
     code, problems, summary = check_pr(gh, int(os.environ["PR_NUMBER"]), load_policy(),
                                      head_sha=os.environ["HEAD_SHA"], base_sha=os.environ["BASE_SHA"])
     print(summary)
