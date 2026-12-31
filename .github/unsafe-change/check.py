@@ -452,6 +452,16 @@ class GitHub:
         with urllib.request.urlopen(req, timeout=30) as r:
             return r.read().decode() if raw else json.load(r)
 
+    def paged(self, url: str) -> list[dict]:
+        """Every item of a list endpoint; url must ask for per_page=100."""
+        items, page = [], 1
+        while True:
+            batch = self.api("%s&page=%d" % (url, page))
+            items += batch
+            if len(batch) < 100:
+                return items
+            page += 1
+
     def content(self, path: str, ref: str) -> str | None:
         try:
             return self.api("/contents/%s?ref=%s" % (urllib.parse.quote(path), ref), raw=True)
@@ -471,13 +481,8 @@ class GitHub:
         label = policy.get("approved_label", "archon:approved")
         if label not in labels:
             return False
-        events, page = [], 1
-        while True:
-            batch = self.api("/issues/%d/events?per_page=100&page=%d" % (n, page))
-            events += batch
-            if len(batch) < 100:
-                return approved_by(events, label, policy.get("approvers") or [])
-            page += 1
+        events = self.paged("/issues/%d/events?per_page=100" % n)
+        return approved_by(events, label, policy.get("approvers") or [])
 
     def closing_issues(self, pr: int, body: str, policy: dict) -> list[dict]:
         owner, name = self.repo.split("/", 1)
@@ -533,16 +538,6 @@ def dry_run(gh: GitHub, prs: list[str], policy: dict) -> None:
     print("%d of %d would be held" % (held, len(prs)))
 
 
-def open_pulls(gh: GitHub) -> list[dict]:
-    pulls, page = [], 1
-    while True:
-        batch = gh.api("/pulls?state=open&per_page=100&page=%d" % page)
-        pulls += batch
-        if len(batch) < 100:
-            return pulls
-        page += 1
-
-
 def newest_run(gh: GitHub, pull: dict) -> dict | None:
     """The PR's last started unsafe-change run on its head commit.
 
@@ -571,7 +566,7 @@ def refresh(gh: GitHub, policy: dict) -> int:
     not be refreshed.
     """
     failed = 0
-    for pull in open_pulls(gh):
+    for pull in gh.paged("/pulls?state=open&per_page=100"):
         n = pull["number"]
         try:
             run = newest_run(gh, pull)
