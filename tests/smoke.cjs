@@ -673,6 +673,33 @@ test('the m key mutes and unmutes sound', () => {
   assert.ok(jumpSounds() > 0, 'unmuted');
 });
 
+test('maps follow the layout rules', () => {
+  const rooms = Object.entries(t.ROOMS);
+  for (const [id, r] of rooms) {
+    assert.equal(r.map.length, 12, `${id}: row count`);
+    r.map.forEach((line, row) => assert.equal(line.length, 20, `${id}: width of row ${row}`));
+  }
+  assert.equal(new Set(rooms.map(([, r]) => `${r.gx},${r.gy}`)).size, rooms.length, 'two rooms share a grid position');
+  // Openings are judged on the parsed grid, where start, box, fish and the like have become '.'.
+  fresh();
+  const grids = Object.fromEntries(rooms.map(([id]) => { t.enterRoom(id, P().x, P().y, 1); return [id, t.cur.grid]; }));
+  for (const [id, r] of rooms)
+    for (const [dx, edge, facing] of [[-1, 0, 19], [1, 19, 0]]) {
+      const next = rooms.find(([, o]) => o.gx === r.gx + dx && o.gy === r.gy);
+      grids[id].forEach((line, row) => {
+        const open = line[edge] === '.';
+        if (next) assert.equal(open, grids[next[0]][row][facing] === '.', `${id} and ${next[0]}: openings differ on row ${row}`);
+        else assert.ok(!open, `${id}: row ${row} opens onto no room`);
+      });
+    }
+  for (const digit of '123456789') {
+    const doors = rooms.flatMap(([id, r]) => r.map.join('').split('').filter(c => c === digit).map(() => id));
+    if (!doors.length) continue;
+    assert.equal(doors.length, 2, `door ${digit}: count`);
+    assert.notEqual(doors[0], doors[1], `door ${digit}: both in ${doors[0]}`);
+  }
+});
+
 test('fuzz: random input in every room never throws and keeps state sane', () => {
   t.cheat.zoomies();
   for (const id of t.ROOM_IDS) {
