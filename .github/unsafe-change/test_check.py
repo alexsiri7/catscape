@@ -6,6 +6,8 @@ import os
 import unittest
 import unittest.mock
 
+import yaml
+
 import check
 
 POLICY = check.load_policy()
@@ -570,21 +572,23 @@ class StalePasses(unittest.TestCase):
                 with unittest.mock.patch.object(check, "check_pr", side_effect=lambda _g, n, _p: (int(n == 7), [], "")):
                     self.assertEqual(check.stale_passes(gh, POLICY), [70])
 
-    def test_unstamped_runs_fall_back_to_pull_requests_and_head_repo(self):
-        pr7 = {"number": 7, "head": {"sha": "SAME", "ref": "feat", "repo": {"full_name": "o/r"}}}
-        pr8 = {"number": 8, "head": {"sha": "SAME", "ref": "feat-b", "repo": {"full_name": "o/r"}}}
-        pr9 = {"number": 9, "head": {"sha": "SAME", "ref": "feat", "repo": {"full_name": "fork/r"}}}
+    def test_workflow_run_name_matches_stale_passes(self):
+        workflow_path = os.path.join(os.path.dirname(check.HERE), "workflows", "unsafe-change.yml")
+        with open(workflow_path, encoding="utf-8") as fh:
+            run_name = yaml.safe_load(fh).get("run-name", "")
+
+        def title_for(number):
+            return run_name.replace("${{ github.event.pull_request.number }}", str(number))
+
+        pr7 = {"number": 7, "head": {"sha": "SAME"}}
+        pr8 = {"number": 8, "head": {"sha": "SAME"}}
         runs = [
-            {"id": 80, "display_title": "Other PR", "conclusion": "failure", "run_started_at": "2026-01-01T00:02:00Z",
-             "pull_requests": [{"number": 8}], "head_branch": "feat-b", "head_repository": {"full_name": "o/r"}},
-            {"id": 90, "display_title": "Fork PR", "conclusion": "success", "run_started_at": "2026-01-01T00:01:00Z",
-             "pull_requests": [], "head_branch": "feat", "head_repository": {"full_name": "fork/r"}},
-            {"id": 70, "display_title": "Same-repo PR", "conclusion": "success", "run_started_at": "2026-01-01T00:00:00Z",
-             "pull_requests": [{"number": 7}], "head_branch": "feat", "head_repository": {"full_name": "o/r"}},
+            {"id": 70, "display_title": title_for(7), "conclusion": "success", "run_started_at": "2026-01-01T00:00:00Z"},
+            {"id": 80, "display_title": title_for(8), "conclusion": "success", "run_started_at": "2026-01-01T00:01:00Z"},
         ]
-        gh = self._gh([[pr7, pr8, pr9]], {"SAME": runs})
-        with unittest.mock.patch.object(check, "check_pr", return_value=(1, ["CLAUDE.md"], "fail")):
-            self.assertEqual(check.stale_passes(gh, POLICY), [70, 90])
+        gh = self._gh([[pr7, pr8]], {"SAME": runs})
+        with unittest.mock.patch.object(check, "check_pr", side_effect=lambda _g, n, _p: (int(n == 8), [], "")):
+            self.assertEqual(check.stale_passes(gh, POLICY), [80])
 
     def test_error_in_check_pr_marks_run_stale_and_continues(self):
         pulls = [

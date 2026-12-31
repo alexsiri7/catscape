@@ -11,7 +11,7 @@
 # event's base and head SHAs, and the contents from those same commits.
 name: unsafe-change
 # Stamp the PR number so stale-pass sweeps separate PRs sharing a head SHA.
-run-name: unsafe-change #${{ github.event.pull_request.number }}
+run-name: 'unsafe-change #${{ github.event.pull_request.number }}'
 
 on:
   pull_request_target:
