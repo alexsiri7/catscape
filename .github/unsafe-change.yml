@@ -42,6 +42,7 @@ deny_paths:
 - dockerfile
 - CLAUDE.local.md
 - .mcp.json
+- .gitmodules
 extra_deny_paths:
 - public/_headers
 - public/_redirects
@@ -53,6 +54,12 @@ extra_deny_paths:
 - tests/serve.mjs
 - tests/browser-cleanup.mjs
 - requirements/*
+# Cloudflare Pages serves everything under these paths, so a file type not listed
+# here (.htm, .xhtml, no extension, ...) is held for the owner.
+site_files:
+  paths:
+  - public/*
+  extensions: [html, js, css, svg, ttf, woff2, txt, ico, png]
 sensitive_path_words:
 - auth
 - token
@@ -68,6 +75,7 @@ sensitive_path_exempt:
 - '*.snap'
 - '*.md'
 code_patterns:
+  '': ['.']  # no extension: the content could be anything, so any added line is held
   js: &id001
   - \bchild_process\b
   - \bprocess\.env\b

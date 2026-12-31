@@ -103,6 +103,26 @@ class Fails(unittest.TestCase):
                      "requirements/003-new-task.md"]:
             self.assertFlags([f(path, "added", added("x"))], needle=path)
 
+    def test_gitmodules_is_denied(self):
+        self.assertFlags([f(".gitmodules", patch=added("x"))], needle="CI/deploy/infra")
+
+    def test_site_files_of_an_unlisted_type_are_held(self):
+        for path in ["public/x.htm", "public/x.XHTML", "public/noext", "public/a.html/noext", "public/package.json"]:
+            with self.subTest(path=path):
+                self.assertFlags([f(path, patch=added("x"))], needle="site_files.extensions")
+        self.assertFlags([f("public/x.htm", "renamed", previous_filename="public/x.txt", changes=0)],
+                         needle="site_files.extensions")
+
+    def test_listed_site_types_and_removals_pass(self):
+        self.assertEqual(ev([f("public/a." + ext, patch=added("x")) for ext in
+                             ["html", "js", "css", "svg", "ttf", "woff2", "txt", "ico", "png"]]
+                            + [f("public/old.htm", "removed")]), [])
+
+    def test_extensionless_files_outside_the_site_are_held(self):
+        self.assertFlags([f("tests/helper", patch=added("x"))], needle="tests/helper")
+        self.assertFlags([f("tests/helper", "renamed", previous_filename="notes.txt", changes=0)],
+                         {("tests/helper", "head"): "x"}, "tests/helper")
+
     def test_secret_and_auth_paths(self):
         for path in ["src/auth.rs", "backend/app/oauth/google.py", "src/middleware/auth.ts", "lib/tokens.dart",
                      "app/Secrets.kt", "src/credentials.rs", "src/session_store.py", "backend/security.py",
@@ -352,6 +372,9 @@ class FakeGitHub:
         self.compared.append((base, head))
         return "MB", self.files
 
+    def modes(self, sha):
+        return {x["filename"]: "100644" for x in self.files}
+
     def content(self, path, ref):
         self.refs.append(ref)
         return self.contents.get((path, ref))
@@ -369,6 +392,23 @@ class CheckPr(unittest.TestCase):
         self.assertEqual(gh.compared, [("B0", "EVT")])
         self.assertEqual(sorted(gh.refs), ["EVT", "MB"])
         self.assertFalse([u for u in gh.urls if "/files" in u])
+
+    def test_symlinks_and_submodules_are_held_by_the_head_tree_mode(self):
+        for mode, code in [("100644", 0), ("100755", 0), ("120000", 1), ("160000", 1), (None, 1)]:
+            with self.subTest(mode=mode):
+                gh = check.GitHub("o/r", "t")
+                replies = {
+                    "/pulls/7": {"body": "", "labels": [], "head": {"sha": "LIVE", "ref": "archon/x"},
+                                 "base": {"sha": "B0"}, "user": {"login": "u"}},
+                    "/compare/B0...EVT": {"merge_base_commit": {"sha": "MB"},
+                                          "files": [f("public/a.txt", patch=added("x")), f("public/old.txt", "removed")]},
+                    "/git/trees/EVT?recursive=1": {"tree": [{"path": "public/a.txt", "mode": mode}] if mode else []},
+                }
+                gh.api = replies.__getitem__
+                gh.closing_issues = lambda *a: []
+                got, problems, _ = check.check_pr(gh, 7, POLICY, head_sha="EVT", base_sha="B0")
+                self.assertEqual(got, code, problems)
+                self.assertTrue(all("public/a.txt" in p for p in problems), problems)
 
     def test_a_comparison_at_the_file_cap_fails_closed(self):
         gh = FakeGitHub([f("public/x%d.css" % i, "modified", added("a{}")) for i in range(check.COMPARE_FILE_CAP)])
@@ -432,6 +472,8 @@ class CheckPr(unittest.TestCase):
                     return issue_events or []
                 if url == "/compare/B0...EVT":
                     return {"merge_base_commit": {"sha": "MB"}, "files": [f("CLAUDE.md", "modified", added("x"))]}
+                if url == "/git/trees/EVT?recursive=1":
+                    return {"tree": [{"path": "CLAUDE.md", "mode": "100644"}]}
                 raise AssertionError("unexpected api call: " + url)
             gh.api = api
             return gh

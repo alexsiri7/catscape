@@ -10,20 +10,24 @@ something on the denylist in .github/unsafe-change.yml:
   1. touches CI/deploy/infra/agent-instruction paths (deny_paths + extra_deny_paths);
   2. touches a path naming secrets/credential/auth handling (sensitive_path_words,
      except sensitive_path_exempt: fixtures, snapshots, docs);
-  3. adds a NEW dependency (name or git/path/URL source) to a manifest, or
+  3. adds or modifies a site file of an unlisted type (site_files.extensions
+     under site_files.paths);
+  4. adds a NEW dependency (name or git/path/URL source) to a manifest, or
      edits package.json "scripts" / Cargo.toml [patch]/[replace]/build;
-  4. adds lines that run processes, read environment variables or open raw
-     sockets (code_patterns, per file extension);
-  5. adds migration SQL beyond ordinary changes in the app's own schema
-     (migrations.deny_sql, schema-qualified names outside app_schemas).
+  5. adds lines that run processes, read environment variables or open raw
+     sockets (code_patterns, per file extension, including '' for extensionless files);
+  6. adds migration SQL beyond ordinary changes in the app's own schema
+     (migrations.deny_sql, schema-qualified names outside app_schemas);
+  7. introduces symlinks, submodules or other non-regular files (head tree git
+     modes outside 100644/100755).
 
 Everything else passes. The factory's pr-maintenance does not merge such a
 PR unless this check is green; on failure the owner reviews it.
 
 Runs as `pull_request_target`, so this file and the policy come from the
 base branch: a PR cannot weaken the check that judges it. It never checks
-out or runs PR code; it reads the PR's file list, patches and manifest
-contents from the API as data.
+out or runs PR code; it reads the PR's file list, patches, manifest
+contents and head tree file modes from the API as data.
 
 PRs that close no screened-only issue pass at once ("not applicable"), unless
 the PR is itself factory output (screened_branches / screened_authors)
@@ -75,6 +79,12 @@ def glob_match(path: str, glob: str) -> bool:
     if fnmatch.fnmatchcase(path, glob):
         return True
     return "/" not in glob and fnmatch.fnmatchcase(path.rsplit("/", 1)[-1], glob)
+
+
+def _extension(path: str) -> str:
+    """Lower-case extension of the basename, '' when it has none."""
+    base = path.rsplit("/", 1)[-1]
+    return base.rsplit(".", 1)[-1].lower() if "." in base else ""
 
 
 def _patch_added(patch: str | None) -> list[str]:
@@ -299,6 +309,13 @@ def _check_deny_path(path: str, paths: list[str], deny: list[str]) -> list[str]:
     return []
 
 
+def _check_site_file(path: str, status: str, site: dict) -> list[str]:
+    if (status != "removed" and any(glob_match(path, g) for g in site.get("paths") or [])
+            and _extension(path) not in (site.get("extensions") or [])):
+        return ["%s: site file of a type not in site_files.extensions" % path]
+    return []
+
+
 def _check_sensitive_word(path: str, paths: list[str], words: list[str], exempt: list[str]) -> list[str]:
     word = next((w for p in paths if not any(glob_match(p, g) for g in exempt)
                  for w in words if w in p.lower()), None)
@@ -364,20 +381,23 @@ def evaluate(files: list[dict], policy: dict, fetch=None) -> list[str]:
             problems += word_problems
             continue
 
+        site_problems = _check_site_file(path, status, policy.get("site_files") or {})
+        if site_problems:
+            problems += site_problems
+            continue
+
         if any(is_manifest(p) for p in paths):
             problems += _check_manifest(path, status, f.get("previous_filename"), get)
             continue
 
         if status == "removed":
             continue
-        ext = path.rsplit(".", 1)[-1].lower() if "." in path.rsplit("/", 1)[-1] else ""
-        pats = code_patterns.get(ext) or []
+        pats = code_patterns.get(_extension(path)) or []
         is_mig = any(glob_match(path, g) for g in mig.get("paths", []))
         if not pats and not is_mig:
             continue
         prev = f.get("previous_filename")
-        prev_ext = prev.rsplit(".", 1)[-1].lower() if prev and "." in prev.rsplit("/", 1)[-1] else ""
-        prev_scanned = bool(code_patterns.get(prev_ext)) or any(glob_match(prev, g) for g in mig.get("paths", [])) if prev else True
+        prev_scanned = bool(code_patterns.get(_extension(prev))) or any(glob_match(prev, g) for g in mig.get("paths", [])) if prev else True
         if f.get("patch") is not None and prev_scanned:
             added = _patch_added(f["patch"])
         elif status == "renamed" and not f.get("changes") and prev_scanned:
@@ -393,6 +413,20 @@ def evaluate(files: list[dict], policy: dict, fetch=None) -> list[str]:
         if is_mig:
             problems += _check_migration(path, added, mig)
     return problems
+
+
+REGULAR_MODES = ("100644", "100755")
+
+
+def mode_problems(files: list[dict], modes: dict[str, str]) -> list[str]:
+    """Symlinks, submodules and anything else that is not a regular file at the head.
+
+    modes: {path: git mode} of the head tree. The compare API does not report
+    modes, and a symlink's patch looks like a one-line text file. A path missing
+    from the tree is a problem too, so a truncated listing fails closed.
+    """
+    return ["%s: not a regular file (git mode %s)" % (f["filename"], modes.get(f["filename"], "unknown"))
+            for f in files if f["status"] != "removed" and modes.get(f["filename"]) not in REGULAR_MODES]
 
 
 def approved_by(events: list[dict], label: str, approvers: list[str]) -> bool:
@@ -464,6 +498,10 @@ class GitHub:
         c = self.api("/compare/%s...%s" % (base, head))
         return c["merge_base_commit"]["sha"], c["files"]
 
+    def modes(self, sha: str) -> dict[str, str]:
+        """{path: git mode} of every entry in the commit's tree."""
+        return {e["path"]: e["mode"] for e in self.api("/git/trees/%s?recursive=1" % sha)["tree"]}
+
     def approved(self, n: int, labels: list[str], policy: dict) -> bool:
         """Whether an approver put approved_label on issue or PR n."""
         label = policy.get("approved_label", "archon:approved")
@@ -510,6 +548,7 @@ def check_pr(gh: GitHub, pr: int, policy: dict, force: bool = False,
     if len(files) >= COMPARE_FILE_CAP:
         problems.append("the comparison lists %d files, the most the API returns; "
                         "too many to check at one SHA" % len(files))
+    problems += mode_problems(files, gh.modes(head))
     problems += evaluate(files, policy, lambda path, side: gh.content(path, shas[side]))
     closes = ", ".join("#%d" % n for n in nums) or ("(none; forced)" if force else "(none; factory branch/author)")
     if problems:
