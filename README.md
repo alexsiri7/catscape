@@ -4,6 +4,8 @@ A pixel-art cinematic platformer that runs in the browser. Lyra, an indoor cat, 
 
 It's a static page in `public/` (`index.html`, `game.js`, `style.css`) with no build step and no dependencies (the fonts are self-hosted in `public/fonts/`). It is served by Cloudflare Pages at https://catscape.interstellarai.net, with the security headers and CSP in `public/_headers`.
 
+The privacy notice is `public/privacy/index.html`, linked from the top bar. If the game starts storing or sending any data, update the notice in the same change.
+
 ## Play
 
 Open `public/index.html` in a browser, or serve it locally with the production headers applied:
