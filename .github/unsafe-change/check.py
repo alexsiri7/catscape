@@ -42,9 +42,11 @@ import fnmatch
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import tomllib
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -392,7 +394,28 @@ def evaluate(files: list[dict], policy: dict, fetch=None) -> list[str]:
         problems += _check_code_patterns(path, pats, added)
         if is_mig:
             problems += _check_migration(path, added, mig)
-    return problems
+    return [_escape_control(p) for p in problems]
+
+
+_NAMED_ESCAPES = {"\n": r"\n", "\r": r"\r", "\t": r"\t"}
+
+
+def _escape_char(ch: str) -> str:
+    if ch in _NAMED_ESCAPES:
+        return _NAMED_ESCAPES[ch]
+    if unicodedata.category(ch) in ("Cc", "Zl", "Zp", "Cf"):
+        code = ord(ch)
+        if code < 0x100:
+            return "\\x%02x" % code
+        if code <= 0xFFFF:
+            return "\\u%04x" % code
+        return "\\U%08x" % code
+    return ch
+
+
+def _escape_control(text: str) -> str:
+    """Escape control, line-break, and format characters before log output."""
+    return "".join(_escape_char(ch) for ch in text)
 
 
 def approved_by(events: list[dict], label: str, approvers: list[str]) -> bool:
@@ -525,10 +548,22 @@ def dry_run(gh: GitHub, prs: list[str], policy: dict) -> None:
         except Exception as e:  # one unreadable PR still leaves a verdict for the rest
             code, problems = 1, ["could not be checked: %s: %s" % (type(e).__name__, e)]
         held += code
-        print("#%s %s" % (n, "HOLD" if code else "pass"))
+        print("#%s %s" % (_escape_control(str(n)), "HOLD" if code else "pass"))
         for p in problems:
-            print("    - " + p)
+            print("    - " + _escape_control(p))
     print("%d of %d would be held" % (held, len(prs)))
+
+
+def _print_ci_report(summary: str, problems: list[str]) -> None:
+    # Stop workflow command processing around untrusted PR text with an unguessable token.
+    stop = secrets.token_hex(16)
+    print("::stop-commands::" + stop)
+    try:
+        print(_escape_control(summary))
+        for p in problems:
+            print("  - " + _escape_control(p))
+    finally:
+        print("::" + stop + "::")
 
 
 def main(argv: list[str]) -> int:
@@ -547,9 +582,7 @@ def main(argv: list[str]) -> int:
     gh = GitHub(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_TOKEN"])
     code, problems, summary = check_pr(gh, int(os.environ["PR_NUMBER"]), load_policy(),
                                      head_sha=os.environ["HEAD_SHA"], base_sha=os.environ["BASE_SHA"])
-    print(summary)
-    for p in problems:
-        print("  - " + p)
+    _print_ci_report(summary, problems)
     return code
 
 
