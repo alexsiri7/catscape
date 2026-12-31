@@ -31,7 +31,7 @@ jobs:
       # follows symlinks out of the allowed directory, so refuse any first.
       - run: |
           test -z "$(find . -type l)"
-          env -i PATH="$PATH" node --permission --allow-fs-read="$PWD/public/*" --allow-fs-read="$PWD/tests/*" tests/smoke.cjs
+          env -i PATH="$PATH" CATSCAPE_SEED="${CATSCAPE_SEED:-}" node --permission --allow-fs-read="$PWD/public/*" --allow-fs-read="$PWD/tests/*" tests/smoke.cjs
 
   browser:
     # Serves public/ with the production _headers (tests/serve.mjs) and loads

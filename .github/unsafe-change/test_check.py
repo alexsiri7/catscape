@@ -168,16 +168,26 @@ class Fails(unittest.TestCase):
 
     def test_runtime_escape_primitives_in_added_lines(self):
         for line in [
-            "globalThis['proc'+'ess'].getBuiltinModule('chi'+'ld_process')",
-            "global['proc'+'ess'].getBuiltinModule('chi'+'ld_process')",
+            "const p = globalThis['pro' + 'cess']",
+            "const p = global['pro' + 'cess']",
+            "const p = window['pro' + 'cess']",
             "const p = process; p.getBuiltinModule(name)",
             "process.binding('spawn_sync')",
             "process.mainModule.require(x)",
             "spawn('sh', ['-c', cmd])",
             "vm.runInThisContext(code)",
             "fs.readFileSync('/etc/passwd')",
-            "import { createRequire } from 'node:module'",
-            "require('module')._load('child_process')",
+            "import m from 'node:module'",
+            "import insp from 'node:inspector'",
+            "import insp from 'node:inspector/promises'",
+            "import v8 from 'node:v8'",
+            "import { WASI } from 'node:wasi'",
+            "import dns from 'node:dns'",
+            "import dns from 'node:dns/promises'",
+            "import proc from 'node:process'",
+            "import rl from 'node:readline/promises'",
+            "import fs from 'node:fs/promises'",
+            "m._load(name)",
             "createRequire(import.meta.url)(name)",
             "require(name)",
             "import(name)",
@@ -308,6 +318,11 @@ class Screened(unittest.TestCase):
         gh.api = lambda url: pages[int(url.rsplit("=", 1)[1]) - 1]
         self.assertTrue(gh.approved(7, ["archon:approved"], POLICY))
 
+    def test_github_approved_rejects_label_added_by_non_approver(self):
+        gh = check.GitHub("o/r", "t")
+        gh.api = lambda url: [{"event": "labeled", "label": {"name": "archon:approved"}, "actor": {"login": "factory-bot"}}]
+        self.assertFalse(gh.approved(7, ["archon:approved"], POLICY))
+
     def test_closing_keywords(self):
         self.assertEqual(sorted(int(m) for m in check.CLOSING_RE.findall("Fixes #12, closes #3 and resolved #7; not #9")), [3, 7, 12])
 
@@ -402,6 +417,59 @@ class CheckPr(unittest.TestCase):
                 self.assertEqual(out.getvalue().splitlines(), [
                     "#7 HOLD", "    - could not be checked: " + fault,
                     "#7 pass", "1 of 2 would be held"])
+
+    def test_non_approver_label_does_not_skip_judging_on_pr_or_closed_issue(self):
+        def make_gh(pull, issue_labels=None, pr_events=None, issue_events=None):
+            gh = check.GitHub("o/r", "t")
+            def api(url, data=None, raw=False):
+                if url == "/pulls/7":
+                    return pull
+                if url == "https://api.github.com/graphql":
+                    nodes = ([{"number": 12, "repository": {"nameWithOwner": "o/r"}}]
+                             if issue_labels is not None else [])
+                    return {"data": {"repository": {"pullRequest": {"closingIssuesReferences": {"nodes": nodes}}}}}
+                if url == "/issues/12":
+                    return {"labels": [{"name": name} for name in (issue_labels or [])]}
+                if url == "/issues/7/events?per_page=100&page=1":
+                    return pr_events or []
+                if url == "/issues/12/events?per_page=100&page=1":
+                    return issue_events or []
+                if url == "/compare/B0...EVT":
+                    return {"merge_base_commit": {"sha": "MB"}, "files": [f("CLAUDE.md", "modified", added("x"))]}
+                raise AssertionError("unexpected api call: " + url)
+            gh.api = api
+            return gh
+
+        def ev_labeled(who):
+            return [{"event": "labeled", "label": {"name": "archon:approved"}, "actor": {"login": who}}]
+
+        # PR path: factory PR carrying archon:approved added by a non-approver is still judged and held.
+        factory_pr = {"body": "", "labels": [{"name": "archon:approved"}],
+                      "head": {"sha": "EVT", "ref": "archon/x"}, "base": {"sha": "B0"}, "user": {"login": "u"}}
+        code, problems, _ = check.check_pr(make_gh(factory_pr, pr_events=ev_labeled("factory-bot")),
+                                           7, POLICY, head_sha="EVT", base_sha="B0")
+        self.assertEqual(code, 1)
+        self.assertTrue(any("CLAUDE.md" in p for p in problems), problems)
+
+        code, problems, _ = check.check_pr(make_gh(factory_pr, pr_events=ev_labeled("alexsiri7")),
+                                           7, POLICY, head_sha="EVT", base_sha="B0")
+        self.assertEqual((code, problems), (0, []))
+
+        # Closed-issue path: non-factory PR closing a screened issue with archon:approved from a non-approver is held.
+        owner_pr = {"body": "Fixes #12", "labels": [],
+                    "head": {"sha": "EVT", "ref": "someone/fix"}, "base": {"sha": "B0"}, "user": {"login": "someone"}}
+        code, problems, _ = check.check_pr(
+            make_gh(owner_pr, issue_labels=["archon:auto-approved", "archon:approved"],
+                    issue_events=ev_labeled("factory-bot")),
+            7, POLICY, head_sha="EVT", base_sha="B0")
+        self.assertEqual(code, 1)
+        self.assertTrue(any("CLAUDE.md" in p for p in problems), problems)
+
+        code, problems, _ = check.check_pr(
+            make_gh(owner_pr, issue_labels=["archon:auto-approved", "archon:approved"],
+                    issue_events=ev_labeled("alexsiri7")),
+            7, POLICY, head_sha="EVT", base_sha="B0")
+        self.assertEqual((code, problems), (0, []))
 
 if __name__ == "__main__":
     unittest.main()
