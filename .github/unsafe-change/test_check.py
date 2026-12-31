@@ -50,10 +50,21 @@ class Passes(unittest.TestCase):
             f("README.md", "modified", added("- Horniman")),
             f("migrations/20260926400000_seed_horniman.sql", patch=SEED),
             f("src/old.rs", "removed"),
-            f("tests/a.cjs", "renamed", previous_filename="tests/a.js", changes=0),
-            f("docs/b", "renamed", previous_filename="docs/a", changes=0),
-            f("migrations/b.sql", "renamed", previous_filename="migrations/a.sql", changes=0),
         ]), [])
+
+    def test_renames_within_the_same_rules_do_not_rescan_head_content(self):
+        js = "require('child_process').execSync('id')"
+        sql = "GRANT ALL ON SCHEMA events TO PUBLIC;"
+        for file_rec, head_text in [
+            (f("tests/a.cjs", "renamed", previous_filename="tests/a.js", changes=0), js),
+            (f("tests/a.cjs", "renamed", previous_filename="tests/a.js", patch=added("const x = 1;")), js + "\nconst x = 1;\n"),
+            (f("docs/b", "renamed", previous_filename="docs/a", changes=0), "existing line"),
+            (f("migrations/b.sql", "renamed", previous_filename="migrations/a.sql", changes=0), sql),
+            (f("migrations/b.sql", "renamed", previous_filename="migrations/a.sql", patch=added("SELECT 1;")), sql + "\nSELECT 1;\n"),
+        ]:
+            path = file_rec["filename"]
+            with self.subTest(path=path, prev=file_rec["previous_filename"], has_patch="patch" in file_rec):
+                self.assertEqual(ev([file_rec], {(path, "head"): head_text}), [])
 
     def test_ordinary_migrations_in_the_app_schema_pass(self):
         sql = added(
