@@ -58,7 +58,12 @@ const step = (n = 1) => {
 const tap = k => { t.press(k); step(); t.release(k); };
 const hold = (k, n) => { t.press(k); step(n); t.release(k); };
 const P = () => t.player;
-const fresh = () => { heard.clear(); t.newGame(); hold('right', 3); step(100); };
+const KEYS = ['left', 'right', 'down', 'jump', 'paw', 'restart'];
+const fresh = () => {
+  Math.random = mulberry32(SEED);
+  KEYS.forEach(t.release);
+  heard.clear(); t.newGame(); hold('right', 3); step(100);
+};
 function until(cond, max) {
   for (let i = 0; i < max; i++) { if (cond()) return; step(); }
   if (!cond()) throw new Error(`until: condition not met after ${max} frames`);
@@ -433,6 +438,7 @@ test('the touch pad and toolbar buttons are wired to the game', () => {
   fire(pad.jump, 'pointerdown', { pointerId: 1, preventDefault(){} });
   step(2);
   assert.ok(P().vy < 0);
+  fire(pad.jump, 'pointerup', {});
 
   fire(pad.right, 'pointerdown', { pointerId: 1, preventDefault(){} });
   step(5);
