@@ -54,12 +54,14 @@ import yaml
 HERE = os.path.dirname(os.path.abspath(__file__))
 POLICY_PATH = os.path.join(HERE, "..", "unsafe-change.yml")
 
-CLOSING_RE = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b", re.I)
+CLOSING_RE = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d{1,18})\b", re.I)
 
 MANIFESTS = ("Cargo.toml", "package.json", "pyproject.toml", "go.mod", "pubspec.yaml")
 REQUIREMENTS_RE = re.compile(r"requirements[^/]*\.txt$")
 # GitHub's "Compare two commits" returns at most 300 changed files, unpaginated.
 COMPARE_FILE_CAP = 300
+# Cap unlinked body references so skipping 404s cannot drive unbounded API calls.
+BODY_REF_CAP = 50
 
 
 def load_policy(path: str = POLICY_PATH) -> dict:
@@ -483,7 +485,7 @@ class GitHub:
         query = ("query($o:String!,$n:String!,$p:Int!,$after:String){repository(owner:$o,name:$n){pullRequest(number:$p)"
                  "{closingIssuesReferences(first:100,after:$after){pageInfo{hasNextPage endCursor}"
                  "nodes{number repository{nameWithOwner}}}}}}")
-        nodes, after, seen_cursors = [], None, set()
+        nodes, after = [], None
         while True:
             q = {"query": query, "variables": {"o": owner, "n": name, "p": pr, "after": after}}
             gql = self.api("https://api.github.com/graphql", json.dumps(q).encode())
@@ -491,15 +493,15 @@ class GitHub:
                 raise RuntimeError("GraphQL errors: %s" % gql["errors"])
             refs = gql["data"]["repository"]["pullRequest"]["closingIssuesReferences"]
             nodes += refs["nodes"]
-            page_info = refs["pageInfo"]
-            if not page_info["hasNextPage"]:
+            if not refs["pageInfo"]["hasNextPage"]:
                 break
-            after = page_info["endCursor"]
-            if not after or after in seen_cursors:
-                raise RuntimeError("GraphQL pagination stopped without a new cursor")
-            seen_cursors.add(after)
+            after = refs["pageInfo"]["endCursor"]
         numbers = {n["number"] for n in nodes if n["repository"]["nameWithOwner"].lower() == self.repo.lower()}
-        numbers |= {int(m) for m in CLOSING_RE.findall(body or "")}
+        body_numbers = {int(m) for m in CLOSING_RE.findall(body or "")}
+        extra = body_numbers - numbers
+        if len(extra) > BODY_REF_CAP:
+            raise RuntimeError("PR body lists %d unlinked closing references (max %d)" % (len(extra), BODY_REF_CAP))
+        numbers |= body_numbers
         out = []
         for n in sorted(numbers):
             try:
