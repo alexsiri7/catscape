@@ -534,6 +534,23 @@ def dry_run(gh: GitHub, prs: list[str], policy: dict) -> None:
 
 
 WORKFLOW_RUNS = "/actions/workflows/unsafe-change.yml/runs?per_page=100&head_sha=%s"
+_RUN_TITLE_RE = re.compile(r"unsafe-change #(\d+)")
+
+
+def _run_for_pr(run: dict, pull: dict) -> bool:
+    """Whether `run` judged `pull` (stamped run-name first, else API PR/head fields)."""
+    m = _RUN_TITLE_RE.fullmatch(run.get("display_title") or "")
+    if m:
+        return int(m.group(1)) == pull["number"]
+    # Pre-merge runs lack the run-name stamp: fall back to pull_requests, or head branch+repo for forks.
+    prs = run.get("pull_requests") or []
+    if prs:
+        return any(p.get("number") == pull["number"] for p in prs)
+    head = pull.get("head") or {}
+    run_repo = (run.get("head_repository") or {}).get("full_name")
+    pull_repo = (head.get("repo") or {}).get("full_name")
+    return bool(run.get("head_branch") and run.get("head_branch") == head.get("ref")
+                and run_repo and run_repo == pull_repo)
 
 
 def stale_passes(gh: GitHub, policy: dict) -> list[int]:
@@ -546,8 +563,9 @@ def stale_passes(gh: GitHub, policy: dict) -> list[int]:
     while True:
         pulls = gh.api("/pulls?state=open&per_page=100&page=%d" % page)
         for pull in pulls:
-            runs = gh.api(WORKFLOW_RUNS % pull["head"]["sha"])["workflow_runs"]
-            newest = max(runs, key=lambda r: r.get("run_started_at") or r.get("created_at") or "", default=None)
+            runs = [r for r in gh.api(WORKFLOW_RUNS % pull["head"]["sha"])["workflow_runs"]
+                    if _run_for_pr(r, pull)]
+            newest = max(runs, key=lambda r: r["run_started_at"], default=None)
             if not newest or newest["conclusion"] != "success":
                 continue
             try:

@@ -505,7 +505,8 @@ class StalePasses(unittest.TestCase):
                 return {"merge_base_commit": {"sha": "MB"}, "files": [f("CLAUDE.md", "modified", added("x"))]}
             raise AssertionError("unexpected api call: " + url)
 
-        gh = self._gh([[pull]], {"EVT": [{"id": 99, "conclusion": "success", "run_started_at": "2026-01-01T00:00:00Z"}]}, extra)
+        gh = self._gh([[pull]], {"EVT": [{"id": 99, "display_title": "unsafe-change #7",
+                                         "conclusion": "success", "run_started_at": "2026-01-01T00:00:00Z"}]}, extra)
 
         # No linked issue: non-factory PR is not applicable, so the pass is not stale.
         self.assertEqual(check.stale_passes(gh, POLICY), [])
@@ -527,12 +528,12 @@ class StalePasses(unittest.TestCase):
 
     def test_only_newest_run_counts(self):
         pull = {"number": 7, "head": {"sha": "EVT"}}
-        older_pass = {"id": 10, "conclusion": "success", "run_started_at": "2026-01-01T00:00:00Z"}
+        older_pass = {"id": 10, "display_title": "unsafe-change #7",
+                      "conclusion": "success", "run_started_at": "2026-01-01T00:00:00Z"}
         cases = [
-            {"id": 11, "conclusion": "failure", "run_started_at": "2026-01-01T00:01:00Z"},
-            {"id": 12, "conclusion": "cancelled", "run_started_at": "2026-01-01T00:01:00Z"},
-            {"id": 13, "conclusion": None, "run_started_at": "2026-01-01T00:01:00Z"},
-            {"id": 14, "conclusion": None, "run_started_at": None, "created_at": "2026-01-01T00:01:00Z"},
+            {"id": 11, "display_title": "unsafe-change #7", "conclusion": "failure", "run_started_at": "2026-01-01T00:01:00Z"},
+            {"id": 12, "display_title": "unsafe-change #7", "conclusion": "cancelled", "run_started_at": "2026-01-01T00:01:00Z"},
+            {"id": 13, "display_title": "unsafe-change #7", "conclusion": None, "run_started_at": "2026-01-01T00:01:00Z"},
         ]
         for newest in cases:
             with self.subTest(newest=newest):
@@ -541,6 +542,50 @@ class StalePasses(unittest.TestCase):
                     self.assertEqual(check.stale_passes(gh, POLICY), [])
                     mock_check.assert_not_called()
 
+    def test_re_run_older_success_outranks_newer_created_failure(self):
+        pull = {"number": 7, "head": {"sha": "EVT"}}
+        runs = [
+            {"id": 11, "display_title": "unsafe-change #7", "conclusion": "failure",
+             "created_at": "2026-01-01T00:02:00Z", "run_started_at": "2026-01-01T00:02:00Z"},
+            {"id": 10, "display_title": "unsafe-change #7", "conclusion": "success",
+             "created_at": "2026-01-01T00:01:00Z", "run_started_at": "2026-01-01T00:03:00Z"},
+            {"id": 9, "display_title": "unsafe-change #7", "conclusion": "cancelled",
+             "created_at": "2026-01-01T00:00:00Z", "run_started_at": "2026-01-01T00:00:00Z"},
+        ]
+        gh = self._gh([[pull]], {"EVT": runs})
+        with unittest.mock.patch.object(check, "check_pr", return_value=(1, ["CLAUDE.md"], "fail")):
+            self.assertEqual(check.stale_passes(gh, POLICY), [10])
+
+    def test_shared_head_sha_selects_each_prs_own_run(self):
+        # Two open PRs sharing a branch (different bases) have identical head ref, repo and SHA.
+        pr7 = {"number": 7, "head": {"sha": "SAME", "ref": "feat", "repo": {"full_name": "o/r"}}}
+        pr8 = {"number": 8, "head": {"sha": "SAME", "ref": "feat", "repo": {"full_name": "o/r"}}}
+        pr7_pass = {"id": 70, "display_title": "unsafe-change #7", "conclusion": "success",
+                    "run_started_at": "2026-01-01T00:00:00Z", "pull_requests": [{"number": 7}, {"number": 8}]}
+        for pr8_conclusion in ("failure", "success"):
+            with self.subTest(pr8_conclusion=pr8_conclusion):
+                pr8_run = {"id": 80, "display_title": "unsafe-change #8", "conclusion": pr8_conclusion,
+                           "run_started_at": "2026-01-01T00:01:00Z", "pull_requests": [{"number": 7}, {"number": 8}]}
+                gh = self._gh([[pr7, pr8]], {"SAME": [pr8_run, pr7_pass]})
+                with unittest.mock.patch.object(check, "check_pr", side_effect=lambda _g, n, _p: (int(n == 7), [], "")):
+                    self.assertEqual(check.stale_passes(gh, POLICY), [70])
+
+    def test_unstamped_runs_fall_back_to_pull_requests_and_head_repo(self):
+        pr7 = {"number": 7, "head": {"sha": "SAME", "ref": "feat", "repo": {"full_name": "o/r"}}}
+        pr8 = {"number": 8, "head": {"sha": "SAME", "ref": "feat-b", "repo": {"full_name": "o/r"}}}
+        pr9 = {"number": 9, "head": {"sha": "SAME", "ref": "feat", "repo": {"full_name": "fork/r"}}}
+        runs = [
+            {"id": 80, "display_title": "Other PR", "conclusion": "failure", "run_started_at": "2026-01-01T00:02:00Z",
+             "pull_requests": [{"number": 8}], "head_branch": "feat-b", "head_repository": {"full_name": "o/r"}},
+            {"id": 90, "display_title": "Fork PR", "conclusion": "success", "run_started_at": "2026-01-01T00:01:00Z",
+             "pull_requests": [], "head_branch": "feat", "head_repository": {"full_name": "fork/r"}},
+            {"id": 70, "display_title": "Same-repo PR", "conclusion": "success", "run_started_at": "2026-01-01T00:00:00Z",
+             "pull_requests": [{"number": 7}], "head_branch": "feat", "head_repository": {"full_name": "o/r"}},
+        ]
+        gh = self._gh([[pr7, pr8, pr9]], {"SAME": runs})
+        with unittest.mock.patch.object(check, "check_pr", return_value=(1, ["CLAUDE.md"], "fail")):
+            self.assertEqual(check.stale_passes(gh, POLICY), [70, 90])
+
     def test_error_in_check_pr_marks_run_stale_and_continues(self):
         pulls = [
             {"number": 1, "head": {"sha": "SHA1"}},
@@ -548,9 +593,9 @@ class StalePasses(unittest.TestCase):
             {"number": 3, "head": {"sha": "SHA3"}},
         ]
         runs = {
-            "SHA1": [{"id": 101, "conclusion": "success", "run_started_at": "2026-01-01T00:00:00Z"}],
-            "SHA2": [{"id": 102, "conclusion": "success", "run_started_at": "2026-01-01T00:00:00Z"}],
-            "SHA3": [{"id": 103, "conclusion": "success", "run_started_at": "2026-01-01T00:00:00Z"}],
+            "SHA1": [{"id": 101, "display_title": "unsafe-change #1", "conclusion": "success", "run_started_at": "2026-01-01T00:00:00Z"}],
+            "SHA2": [{"id": 102, "display_title": "unsafe-change #2", "conclusion": "success", "run_started_at": "2026-01-01T00:00:00Z"}],
+            "SHA3": [{"id": 103, "display_title": "unsafe-change #3", "conclusion": "success", "run_started_at": "2026-01-01T00:00:00Z"}],
         }
         gh = self._gh([pulls], runs)
 
@@ -570,7 +615,7 @@ class StalePasses(unittest.TestCase):
         page1 = [{"number": i, "head": {"sha": "S%d" % i}} for i in range(1, 101)]
         page2 = [{"number": 101, "head": {"sha": "S101"}}]
         runs = {p["head"]["sha"]: [] for p in page1}
-        runs["S101"] = [{"id": 202, "conclusion": "success", "run_started_at": "2026-01-01T00:00:00Z"}]
+        runs["S101"] = [{"id": 202, "display_title": "unsafe-change #101", "conclusion": "success", "run_started_at": "2026-01-01T00:00:00Z"}]
         gh = self._gh([page1, page2], runs)
         with unittest.mock.patch.object(check, "check_pr", return_value=(1, ["CLAUDE.md"], "fail")):
             self.assertEqual(check.stale_passes(gh, POLICY), [202])
