@@ -97,6 +97,15 @@ let passed = 0;
 const test = (name, fn) => { fresh(); fn(); passed++; console.log('ok -', name); };
 
 test('bird flies off when Lyra moves, then she leaves the bedroom', () => {
+  // fresh() has already scared the bird away, so start again
+  t.newGame(); step(60);
+  assert.equal(t.story.birdState, 'perched');
+  t.press('right'); step(1);
+  assert.equal(t.story.birdState, 'flying');
+  t.release('right'); step(75);
+  assert.equal(t.story.birdState, 'gone');
+  assert.ok([...heard].some(text => /Birb flew away/.test(text)), 'bird-gone thought');
+
   t.enterRoom('bedroom', 10*16, 166, 1); step(30);
   t.press('right'); tap('jump'); step(25); assert.equal(P().state, 'hang');
   tap('jump'); step(25); tap('jump'); step(25); tap('jump'); step(25);
@@ -140,17 +149,26 @@ test('standing on a plate gives the stand-on-it thought for that gate', () => {
   assert.ok(heard.has(BLUE_PLAYER) && !heard.has(BLUE_HEAVY), 'blue plate');
 });
 
-test('living room: double jump reaches the switch cabinet', () => {
+test('living room: double jump reaches the switch cabinet, and the switch opens gate K', () => {
   t.cheat.zoomies();
   t.enterRoom('living', 16*16, 150, 1); step(10);
   hold('right', 10); tap('jump'); step(13); tap('jump'); step(20);
   assert.equal(P().state, 'hang');
+  tap('jump'); step(20); hold('right', 3); tap('paw'); step(2);
+  assert.equal(t.gateOpen.K, true);
 });
 
-test('office: fan can be swatted off', () => {
+test('office: the fan blows Lyra back until it is swatted off', () => {
   t.cheat.zoomies(); t.cheat.gate('Y', true);
+  t.enterRoom('office', 178, 134, 1); step(20);
+  assert.ok(P().x < 168, `fan on: not blown left, x=${P().x}`);
+
   t.enterRoom('office', 10*16+2, 134, 1); step(3); hold('right', 80); tap('paw'); step(5);
   assert.equal(t.cur.fans[0].on, false);
+
+  step(30);                                 // come to rest first: enterRoom keeps her horizontal speed
+  t.enterRoom('office', 178, 134, 1); step(20);
+  assert.equal(P().x, 178);
 });
 
 test('study: radiator -> hooman opens window -> net -> escape', () => {
@@ -450,6 +468,7 @@ test('the touch pad and toolbar buttons are wired to the game', () => {
   assert.equal(t.thoughts[0].text, t.hint.text);
 
   hold('right', 20);
+  assert.notEqual(P().x, t.cur.entry.x);
   fire(els.btnRestart, 'click', { currentTarget: els.btnRestart });
   step(1);
   assert.equal(P().x, t.cur.entry.x);
