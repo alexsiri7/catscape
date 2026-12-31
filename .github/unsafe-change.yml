@@ -2,7 +2,12 @@ screened_label: archon:auto-approved
 approved_label: archon:approved
 screened_branches:
 - archon/*
-screened_authors: []
+# The factory's own logins, as the REST API spells them: the non-owner
+# TRUSTED_AUTHORS of alexsiri7/interstellarai.net (ops/cron/lib/trust.sh).
+# A login added there must be added here too.
+screened_authors:
+- alex-siri-ltd-factory[bot]
+- alexsiri7-factory
 deny_paths:
 - .github/*
 - Dockerfile*
