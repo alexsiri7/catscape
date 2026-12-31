@@ -528,10 +528,15 @@ function solidAt(tx, ty){
   const c = tile(tx, ty);
   return SOLID.has(c) || (isGate(c) && !story.gateOpen[c]);
 }
+// true if pred holds for any tile column spanned by [x, x+w)
+function someColumn(x, w, pred){
+  for (let tx = Math.floor(x/T); tx <= Math.floor((x+w-0.001)/T); tx++)
+    if (pred(tx)) return true;
+  return false;
+}
 function hitSolid(x, y, w, h){
   for (let ty = Math.floor(y/T); ty <= Math.floor((y+h-0.001)/T); ty++)
-    for (let tx = Math.floor(x/T); tx <= Math.floor((x+w-0.001)/T); tx++)
-      if (solidAt(tx, ty)) return true;
+    if (someColumn(x, w, tx => solidAt(tx, ty))) return true;
   return false;
 }
 // every [tx, ty] in the room whose tile is one of chars, row by row
@@ -546,17 +551,14 @@ function rectOv(x, y, w, h, o){ return x < o.x + o.w && x + w > o.x && y < o.y +
 function shelfLand(x, w, oldFeet, newFeet){
   const ty = Math.floor(newFeet / T), top = ty * T;
   if (oldFeet <= top + 0.001 && newFeet > top) {
-    for (let tx = Math.floor(x/T); tx <= Math.floor((x+w-0.001)/T); tx++)
-      if (isPlat(tile(tx, ty))) return top;
+    if (someColumn(x, w, tx => isPlat(tile(tx, ty)))) return top;
   }
   return null;
 }
 function onShelf(e){
   const feet = e.y + e.h, ty = Math.round(feet / T);
   if (Math.abs(feet - ty*T) > 0.01) return false;
-  for (let tx = Math.floor(e.x/T); tx <= Math.floor((e.x+e.w-0.001)/T); tx++)
-    if (isPlat(tile(tx, ty))) return true;
-  return false;
+  return someColumn(e.x, e.w, tx => isPlat(tile(tx, ty)));
 }
 function boxUnder(e){
   return objs.some(o => o.type === 'box' && o !== e && Math.abs(e.y + e.h - o.y) < 0.6 && e.x < o.x + o.w && e.x + e.w > o.x);
