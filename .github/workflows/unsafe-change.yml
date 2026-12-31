@@ -13,7 +13,11 @@ name: unsafe-change
 
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened, edited, ready_for_review]
+    # Any label change on the PR re-judges the head, so withdrawing the PR's own
+    # approval cannot leave a green result behind. Label changes on a linked issue
+    # start no run, so an approval withdrawn there leaves the last result in place.
+    # Do not filter by label name with a job `if`: a skipped job reports success.
+    types: [opened, synchronize, reopened, edited, ready_for_review, labeled, unlabeled]
 
 permissions:
   contents: read

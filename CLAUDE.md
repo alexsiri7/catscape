@@ -11,7 +11,13 @@ Static browser game with no build step, served as-is from `public/` by Cloudflar
 
 Everything outside `public/` (tests, CI, this file) is never served. No external assets: the fonts (Press Start 2P for UI, VT323 for Lyra's thoughts) are self-hosted in `public/fonts/`.
 
-Always run `node tests/smoke.cjs` after changes. Add a scenario there when adding a puzzle. For any visual or page change also run `node tests/browser.mjs /tmp/catscape-shots` and look at the screenshots.
+Always run the smoke test after changes (requires Node >= 22.13 for `--permission`). It executes the code under test, so run it with restricted privileges, exactly like this:
+
+```sh
+test -z "$(find . -type l)" && env -i PATH="$PATH" CATSCAPE_SEED="${CATSCAPE_SEED:-}" node --permission --allow-fs-read="$PWD/public/*" --allow-fs-read="$PWD/tests/*" tests/smoke.cjs
+```
+
+`--permission` blocks `child_process`, workers, native addons, file writes, and file reads outside `public/` and `tests/`, and `env -i` strips environment variables (only `PATH` and `CATSCAPE_SEED` are passed); **network access is not restricted**. If the symlink check fails, do not run the test: the permission model follows symlinks out of the repo. The browser tests (`tests/browser.mjs`, `tests/browser-cleanup.mjs`, and `npm test` which runs them) need `child_process`, so they can't be restricted this way: on someone else's unmerged PR, never run them—or `tests/smoke.cjs` if internal or metadata services are reachable on the network—outside a credential-free, network-isolated sandbox. Add a scenario to `tests/smoke.cjs` when adding a puzzle. For any visual or page change also run `node tests/browser.mjs /tmp/catscape-shots` and look at the screenshots.
 
 ## Script layout of `public/game.js` (in order)
 
@@ -69,4 +75,4 @@ Study (through gate K): swat radiator valve → heat builds → hooman sweats, o
 
 ## Factory (Archon)
 
-This repo is worked on by the Archon factory (issue pickup, PR review, PR maintenance). PRs for issues that only the factory's automated screening vetted (`archon:auto-approved`) must pass the `unsafe-change` check (`.github/unsafe-change.yml`). It holds changes to CI, `CLAUDE.md`, `public/_headers`, `public/_redirects`, `functions/`, `tests/browser.mjs`, `tests/serve.mjs`, `package.json` scripts and new dependencies for the owner. Gameplay, `public/*.{html,js,css}` and `tests/smoke.cjs` pass. Add the `hold` label to park a PR.
+This repo is worked on by the Archon factory (issue pickup, PR review, PR maintenance). PRs for issues that only the factory's automated screening vetted (`archon:auto-approved`) must pass the `unsafe-change` check (`.github/unsafe-change.yml`). It holds changes on the denylist in `.github/unsafe-change.yml` (CI, agent instructions, headers and server code, test harness, new dependencies and scripts, risky code patterns) for the owner. Gameplay, `public/*.{html,js,css}` and `tests/smoke.cjs` pass unless an added line matches one of the risky code patterns (some are broad: any `exec(` call counts, including `RegExp.exec`). Add the `hold` label to park a PR.
