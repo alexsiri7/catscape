@@ -14,7 +14,7 @@ Everything outside `public/` (tests, CI, this file) is never served. No external
 Always run the smoke test after changes. It executes the code under test, so run it with no privileges, exactly like this:
 
 ```sh
-test -z "$(find . -type l)" && env -i PATH="$PATH" node --permission --allow-fs-read="$PWD/*" tests/smoke.cjs
+test -z "$(find . -type l)" && env -i PATH="$PATH" node --permission --allow-fs-read="$PWD/public/*" --allow-fs-read="$PWD/tests/*" tests/smoke.cjs
 ```
 
 If the symlink check fails, do not run the test: the permission model follows symlinks out of the repo. The browser tests need `child_process`, so they can't be restricted this way: never run them on someone else's unmerged PR outside a sandbox without credentials. Add a scenario to `tests/smoke.cjs` when adding a puzzle. For any visual or page change also run `node tests/browser.mjs /tmp/catscape-shots` and look at the screenshots.
