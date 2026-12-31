@@ -1,5 +1,9 @@
 screened_label: archon:auto-approved
 approved_label: archon:approved
+# approved_label counts only when one of these logins added it. Empty = never.
+# Proves nothing if the factory acts under one of these accounts.
+approvers:
+- alexsiri7
 screened_branches:
 - archon/*
 screened_authors: []
@@ -47,6 +51,7 @@ extra_deny_paths:
 - '*/_worker.js/*'
 - tests/browser.mjs
 - tests/serve.mjs
+- tests/browser-cleanup.mjs
 - requirements/*
 sensitive_path_words:
 - auth
@@ -82,6 +87,13 @@ code_patterns:
   - \blocation\s*(\.\s*(href|assign|replace)\b|\[)
   - \bwindow\.open\s*\(
   - \bdocument\.write
+  - \bprocess\s*\.\s*(binding|_linkedBinding|dlopen|mainModule|getBuiltinModule|_rawDebug)\b
+  - \b(getBuiltinModule|_linkedBinding|mainModule)\b
+  - \bglobalThis\s*\[
+  - \b(spawn|spawnSync|exec|execSync|execFile|execFileSync|fork)\s*\(
+  - \bvm\s*\.\s*\w+
+  - \brequire\s*\(\s*[^'"\s)]
+  - \bimport\s*\(\s*[^'"\s)]
   mjs: *id001
   cjs: *id001
   jsx: *id001
