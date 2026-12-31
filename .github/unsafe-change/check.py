@@ -33,6 +33,8 @@ Usage (CI): GITHUB_TOKEN=... GITHUB_REPOSITORY=owner/repo PR_NUMBER=n \
             HEAD_SHA=... BASE_SHA=... check.py
 Dry run:    check.py --dry-run [--policy FILE] PR... (uses `gh auth token`,
             treats every PR as screened; prints the verdict per PR)
+Stale:      GITHUB_TOKEN=... GITHUB_REPOSITORY=owner/repo check.py --stale
+            (prints run ids of passing unsafe-change runs that now fail)
 """
 
 from __future__ import annotations
@@ -531,6 +533,35 @@ def dry_run(gh: GitHub, prs: list[str], policy: dict) -> None:
     print("%d of %d would be held" % (held, len(prs)))
 
 
+WORKFLOW_RUNS = "/actions/workflows/unsafe-change.yml/runs?per_page=100&head_sha=%s"
+
+
+def stale_passes(gh: GitHub, policy: dict) -> list[int]:
+    """Ids of the newest unsafe-change runs that passed on an open PR which would fail now.
+
+    The verdict depends on labels and issue links, and changing those on an
+    issue starts no run on the PR.
+    """
+    stale, page = [], 1
+    while True:
+        pulls = gh.api("/pulls?state=open&per_page=100&page=%d" % page)
+        for pull in pulls:
+            runs = gh.api(WORKFLOW_RUNS % pull["head"]["sha"])["workflow_runs"]
+            newest = max(runs, key=lambda r: r.get("run_started_at") or r.get("created_at") or "", default=None)
+            if not newest or newest["conclusion"] != "success":
+                continue
+            try:
+                code = check_pr(gh, pull["number"], policy)[0]
+            except Exception as e:  # noqa: BLE001 — a pass that cannot be confirmed is re-run
+                print("#%d could not be checked: %s" % (pull["number"], type(e).__name__), file=sys.stderr)
+                code = 1
+            if code:
+                stale.append(newest["id"])
+        if len(pulls) < 100:
+            return stale
+        page += 1
+
+
 def main(argv: list[str]) -> int:
     if argv[:1] == ["--dry-run"]:
         args = argv[1:]
@@ -545,6 +576,10 @@ def main(argv: list[str]) -> int:
         dry_run(GitHub(repo, token), args, policy)
         return 0
     gh = GitHub(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_TOKEN"])
+    if argv[:1] == ["--stale"]:
+        for run_id in stale_passes(gh, load_policy()):
+            print(run_id)
+        return 0
     code, problems, summary = check_pr(gh, int(os.environ["PR_NUMBER"]), load_policy(),
                                      head_sha=os.environ["HEAD_SHA"], base_sha=os.environ["BASE_SHA"])
     print(summary)

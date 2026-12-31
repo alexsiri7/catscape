@@ -2,7 +2,9 @@
 
 import contextlib
 import io
+import os
 import unittest
+import unittest.mock
 
 import check
 
@@ -466,6 +468,122 @@ class CheckPr(unittest.TestCase):
                     issue_events=ev_labeled("alexsiri7")),
             7, POLICY, head_sha="EVT", base_sha="B0")
         self.assertEqual((code, problems), (0, []))
+
+
+class StalePasses(unittest.TestCase):
+    def _gh(self, pages, runs_by_sha, extra=None):
+        gh = check.GitHub("o/r", "t")
+
+        def api(url, data=None, raw=False):
+            if url.startswith("/pulls?state=open&per_page=100&page="):
+                return pages[int(url.rsplit("=", 1)[1]) - 1]
+            if url.startswith("/actions/workflows/unsafe-change.yml/runs?"):
+                sha = url.split("head_sha=", 1)[1]
+                return {"workflow_runs": runs_by_sha[sha]}
+            if extra is not None:
+                return extra(url, data, raw)
+            raise AssertionError("unexpected api call: " + url)
+
+        gh.api = api
+        return gh
+
+    def test_linked_issue_label_and_link_changes_end_to_end(self):
+        pull = {"number": 7, "body": "", "labels": [],
+                "head": {"sha": "EVT", "ref": "someone/fix"}, "base": {"sha": "B0"}, "user": {"login": "someone"}}
+        state = {"nodes": [], "issue_labels": [], "issue_events": []}
+
+        def extra(url, data=None, raw=False):
+            if url == "/pulls/7":
+                return pull
+            if url == "https://api.github.com/graphql":
+                return {"data": {"repository": {"pullRequest": {"closingIssuesReferences": {"nodes": state["nodes"]}}}}}
+            if url == "/issues/12":
+                return {"labels": [{"name": name} for name in state["issue_labels"]]}
+            if url == "/issues/12/events?per_page=100&page=1":
+                return state["issue_events"]
+            if url == "/compare/B0...EVT":
+                return {"merge_base_commit": {"sha": "MB"}, "files": [f("CLAUDE.md", "modified", added("x"))]}
+            raise AssertionError("unexpected api call: " + url)
+
+        gh = self._gh([[pull]], {"EVT": [{"id": 99, "conclusion": "success", "run_started_at": "2026-01-01T00:00:00Z"}]}, extra)
+
+        # No linked issue: non-factory PR is not applicable, so the pass is not stale.
+        self.assertEqual(check.stale_passes(gh, POLICY), [])
+
+        # Sidebar link to a screened issue turns the pass stale.
+        state["nodes"] = [{"number": 12, "repository": {"nameWithOwner": "o/r"}}]
+        state["issue_labels"] = ["archon:auto-approved"]
+        self.assertEqual(check.stale_passes(gh, POLICY), [99])
+
+        # Approver approval clears staleness.
+        state["issue_labels"] = ["archon:auto-approved", "archon:approved"]
+        state["issue_events"] = [{"event": "labeled", "label": {"name": "archon:approved"}, "actor": {"login": "alexsiri7"}}]
+        self.assertEqual(check.stale_passes(gh, POLICY), [])
+
+        # Withdrawing approval turns the pass stale again.
+        state["issue_labels"] = ["archon:auto-approved"]
+        state["issue_events"].append({"event": "unlabeled", "label": {"name": "archon:approved"}, "actor": {"login": "alexsiri7"}})
+        self.assertEqual(check.stale_passes(gh, POLICY), [99])
+
+    def test_only_newest_run_counts(self):
+        pull = {"number": 7, "head": {"sha": "EVT"}}
+        older_pass = {"id": 10, "conclusion": "success", "run_started_at": "2026-01-01T00:00:00Z"}
+        cases = [
+            {"id": 11, "conclusion": "failure", "run_started_at": "2026-01-01T00:01:00Z"},
+            {"id": 12, "conclusion": "cancelled", "run_started_at": "2026-01-01T00:01:00Z"},
+            {"id": 13, "conclusion": None, "run_started_at": "2026-01-01T00:01:00Z"},
+            {"id": 14, "conclusion": None, "run_started_at": None, "created_at": "2026-01-01T00:01:00Z"},
+        ]
+        for newest in cases:
+            with self.subTest(newest=newest):
+                gh = self._gh([[pull]], {"EVT": [older_pass, newest]})
+                with unittest.mock.patch.object(check, "check_pr") as mock_check:
+                    self.assertEqual(check.stale_passes(gh, POLICY), [])
+                    mock_check.assert_not_called()
+
+    def test_error_in_check_pr_marks_run_stale_and_continues(self):
+        pulls = [
+            {"number": 1, "head": {"sha": "SHA1"}},
+            {"number": 2, "head": {"sha": "SHA2"}},
+            {"number": 3, "head": {"sha": "SHA3"}},
+        ]
+        runs = {
+            "SHA1": [{"id": 101, "conclusion": "success", "run_started_at": "2026-01-01T00:00:00Z"}],
+            "SHA2": [{"id": 102, "conclusion": "success", "run_started_at": "2026-01-01T00:00:00Z"}],
+            "SHA3": [{"id": 103, "conclusion": "success", "run_started_at": "2026-01-01T00:00:00Z"}],
+        }
+        gh = self._gh([pulls], runs)
+
+        def fake_check(_gh, pr, _policy):
+            if pr == 1:
+                raise RuntimeError("api hiccup")
+            if pr == 2:
+                return 0, [], "ok"
+            return 1, ["CLAUDE.md"], "fail"
+
+        err = io.StringIO()
+        with unittest.mock.patch.object(check, "check_pr", side_effect=fake_check), contextlib.redirect_stderr(err):
+            self.assertEqual(check.stale_passes(gh, POLICY), [101, 103])
+        self.assertIn("#1 could not be checked: RuntimeError", err.getvalue())
+
+    def test_paging_finds_stale_pr_on_second_page(self):
+        page1 = [{"number": i, "head": {"sha": "S%d" % i}} for i in range(1, 101)]
+        page2 = [{"number": 101, "head": {"sha": "S101"}}]
+        runs = {p["head"]["sha"]: [] for p in page1}
+        runs["S101"] = [{"id": 202, "conclusion": "success", "run_started_at": "2026-01-01T00:00:00Z"}]
+        gh = self._gh([page1, page2], runs)
+        with unittest.mock.patch.object(check, "check_pr", return_value=(1, ["CLAUDE.md"], "fail")):
+            self.assertEqual(check.stale_passes(gh, POLICY), [202])
+
+    def test_main_stale_prints_run_ids_only(self):
+        out = io.StringIO()
+        env = {"GITHUB_REPOSITORY": "o/r", "GITHUB_TOKEN": "tok"}
+        with unittest.mock.patch.dict(os.environ, env, clear=True), \
+             unittest.mock.patch.object(check, "stale_passes", return_value=[111, 222]), \
+             contextlib.redirect_stdout(out):
+            rc = check.main(["--stale"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.getvalue().splitlines(), ["111", "222"])
 
 if __name__ == "__main__":
     unittest.main()
