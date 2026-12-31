@@ -474,6 +474,129 @@ test('the touch pad and toolbar buttons are wired to the game', () => {
   assert.equal(P().x, t.cur.entry.x);
 });
 
+test('office: climb to the thermostat, then its heat opens the study window', () => {
+  t.enterRoom('office', 162, 134, 1); step(3); hold('right', 80); tap('paw'); step(10);
+  assert.equal(t.cur.fans[0].on, false, 'fan off');
+
+  // cabinet, then up the bookcase shelf by shelf
+  t.press('right'); tap('jump'); until(() => P().state === 'hang', 40);
+  tap('jump'); until(() => P().state === 'normal', 40); step(20);
+  for (let i = 0; i < 6 && P().y !== 54; i++) { tap('jump'); step(25); }
+  t.release('right');
+  assert.equal(P().y, 54, 'on top of the bookcase');
+
+  t.press('left'); until(() => P().x <= 272, 60); t.release('left'); step(10);
+  for (const on of [true, false, true]) {
+    tap('paw'); step(2);
+    assert.equal(t.story.heatingOn, on);
+  }
+
+  t.enterRoom('study', 52, 166, -1); step(5); tap('paw');
+  assert.equal(t.story.valveOpen, true);
+  until(() => t.story.windowOpen, 14*60);
+  assert.equal(t.deaths, 0);
+});
+
+test('the red gate closes when Lyra steps off the plate', () => {
+  t.enterRoom('kitchen', 146, 166, -1); step(5);
+  assert.equal(t.gateOpen.X, true);
+  hold('left', 100);
+  assert.equal(t.gateOpen.X, false);
+  assert.equal(P().x, 80);                  // stopped by the gate
+});
+
+test('a gate never closes on Lyra or an object in the doorway', () => {
+  t.cheat.gate('X', true); t.enterRoom('kitchen', 66, 166, 1); step(30);
+  assert.equal(t.gateOpen.X, true, 'Lyra in the doorway');
+  assert.equal(P().x, 66);
+  t.press('right'); until(() => P().x > 84, 60); t.release('right'); step(2);
+  assert.equal(t.gateOpen.X, false, 'Lyra clear of the doorway');
+
+  t.enterRoom('kitchen', 96, 166, 1);
+  const vase = t.objs.find(o => o.type === 'vase');
+  vase.x = 68; vase.y = 165;
+  t.cheat.gate('X', true); step(5);
+  assert.equal(t.gateOpen.X, true, 'vase in the doorway');
+  vase.x = 40; step(1);
+  assert.equal(t.gateOpen.X, false, 'vase clear of the doorway');
+});
+
+test('every room map is well formed and connected', () => {
+  const LEGEND = new Set('.#BSCLFUHA=tPovrfnMmxyXYkK123456789~*ehgZRwW');
+  const rooms = Object.fromEntries(t.ROOM_IDS.map(id => {
+    t.enterRoom(id, 160, 100, 1);
+    return [id, { def: t.cur.def, doors: t.cur.doors }];
+  }));
+  const neighbour = (id, dx) => t.ROOM_IDS.find(n =>
+    rooms[n].def.gx === rooms[id].def.gx + dx && rooms[n].def.gy === rooms[id].def.gy);
+  const links = Object.fromEntries(t.ROOM_IDS.map(id => [id, []]));
+  const doorRooms = {};
+
+  for (const id of t.ROOM_IDS) {
+    const { map } = rooms[id].def;
+    assert.equal(map.length, 12, `${id}: row count`);
+    map.forEach((row, y) => {
+      assert.equal(row.length, 20, `${id}: row ${y} width`);
+      for (const c of row) assert.ok(LEGEND.has(c), `${id}: row ${y} has unknown character '${c}'`);
+    });
+    for (const [dx, col] of [[-1, 0], [1, 19]]) {
+      const n = neighbour(id, dx);
+      map.forEach((row, y) => {
+        if (!n) assert.notEqual(row[col], '.', `${id}: row ${y} opens onto no room at column ${col}`);
+        else {
+          assert.equal(row[col] === '.', rooms[n].def.map[y][19 - col] === '.', `${id}: row ${y} does not line up with ${n}`);
+          if (row[col] === '.' && !links[id].includes(n)) links[id].push(n);
+        }
+      });
+    }
+    for (const door of rooms[id].doors) (doorRooms[door.d] ||= []).push(id);
+  }
+
+  for (const [d, ids] of Object.entries(doorRooms)) {
+    assert.equal(ids.length, 2, `door ${d} appears in ${ids.join(', ')}`);
+    const [a, b] = ids;
+    assert.notEqual(a, b, `${a}: both ends of door ${d} are in one room`);
+    links[a].push(b); links[b].push(a);
+  }
+
+  const reached = new Set(['bedroom']);
+  for (const id of reached) links[id].forEach(n => reached.add(n));
+  for (const id of t.ROOM_IDS) assert.ok(reached.has(id), `${id}: unreachable from bedroom`);
+});
+
+test('Lyra cannot escape until the window is open and the net is down', () => {
+  t.enterRoom('study', 258, 118, 1); step(5);
+  assert.equal(t.state, 'play', 'window closed');
+  t.story.windowOpen = true; step(5);
+  assert.equal(t.state, 'play', 'net up');
+  for (let i = 0; i < 4; i++) { tap('paw'); step(8); }
+  assert.equal(t.story.netHits, 4);
+  assert.equal(t.story.netDown, false);
+  assert.equal(t.state, 'play', 'net still up after four swats');
+  tap('paw');
+  assert.equal(t.story.netDown, true);
+  assert.equal(t.state, 'exit');
+  step(50);
+  assert.equal(t.state, 'win');
+});
+
+test('restart puts the vase back and closes its gate, but keeps collected fish', () => {
+  t.enterRoom('kitchen', 226, 102, 1); step(2);
+  assert.equal(t.cur.fishes[0].got, true);
+  t.enterRoom('kitchen', 209, 134, -1); step(5); hold('left', 4); tap('paw'); step(90);
+  assert.equal(t.gateOpen.X, true);
+  assert.match(t.hint.text, /Gate iz open/);
+
+  tap('restart'); step(1);
+  assert.equal(t.gateOpen.X, false);
+  const vase = t.objs.find(o => o.type === 'vase');
+  assert.equal(vase.x, 196);
+  assert.equal(vase.y, 133);
+  assert.equal(P().x, 209);
+  assert.match(t.hint.text, /red plates/);
+  assert.equal(t.cur.fishes[0].got, true);
+});
+
 test('fuzz: random input in every room never throws and keeps state sane', () => {
   t.cheat.zoomies();
   for (const id of t.ROOM_IDS) {
