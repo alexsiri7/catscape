@@ -1808,7 +1808,7 @@ function loop(now){
 // Test hook: only active when a test harness sets globalThis.__CATSCAPE_TEST__ before loading.
 if (globalThis.__CATSCAPE_TEST__) {
   Object.defineProperties(globalThis.__CATSCAPE_TEST__, Object.getOwnPropertyDescriptors({
-    update, render, press, release, newGame, enterRoom, ROOM_IDS,
+    update, render, press, release, newGame, enterRoom, ROOMS, ROOM_IDS,
     get state(){ return state; }, get player(){ return player; }, get cur(){ return cur; },
     get frame(){ return frame; },
     get objs(){ return objs; }, get gateOpen(){ return story.gateOpen; }, get thoughts(){ return thoughts; },
