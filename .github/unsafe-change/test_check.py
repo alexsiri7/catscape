@@ -169,11 +169,16 @@ class Fails(unittest.TestCase):
     def test_runtime_escape_primitives_in_added_lines(self):
         for line in [
             "globalThis['proc'+'ess'].getBuiltinModule('chi'+'ld_process')",
+            "global['proc'+'ess'].getBuiltinModule('chi'+'ld_process')",
             "const p = process; p.getBuiltinModule(name)",
             "process.binding('spawn_sync')",
             "process.mainModule.require(x)",
             "spawn('sh', ['-c', cmd])",
             "vm.runInThisContext(code)",
+            "fs.readFileSync('/etc/passwd')",
+            "import { createRequire } from 'node:module'",
+            "require('module')._load('child_process')",
+            "createRequire(import.meta.url)(name)",
             "require(name)",
             "import(name)",
         ]:

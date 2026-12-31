@@ -80,7 +80,7 @@ code_patterns:
   - \b(execa|shelljs)\b
   - \bfetch\s*\(
   - \b(XMLHttpRequest|WebSocket|EventSource|sendBeacon)\b
-  - (require\s*\(\s*|from\s+|import\s*\(\s*)[\'\"](node:)?(fs|fs/promises|http|https|http2|os|vm|child_process|readline)[\'"]
+  - (require\s*\(\s*|from\s+|import\s*\(\s*)[\'\"](node:)?(fs|fs/promises|http|https|http2|os|vm|child_process|readline|module|inspector|v8|wasi|dns|process)[\'"]
   - \bprocess\s*\[
   - \{[^}]*\benv\b[^}]*\}\s*=\s*process
   - (require|import)\s*\(\s*[^)]*[\'\"]\s*\+
@@ -89,9 +89,10 @@ code_patterns:
   - \bdocument\.write
   - \bprocess\s*\.\s*(binding|_linkedBinding|dlopen|mainModule|getBuiltinModule|_rawDebug)\b
   - \b(getBuiltinModule|_linkedBinding|mainModule)\b
-  - \bglobalThis\s*\[
+  - \b(globalThis|global)\s*\[
   - \b(spawn|spawnSync|exec|execSync|execFile|execFileSync|fork)\s*\(
-  - \bvm\s*\.\s*\w+
+  - \b(vm|fs)\s*\.\s*\w+
+  - \b(createRequire|_load)\b
   - \brequire\s*\(\s*[^'"\s)]
   - \bimport\s*\(\s*[^'"\s)]
   mjs: *id001
