@@ -1,5 +1,9 @@
 screened_label: archon:auto-approved
 approved_label: archon:approved
+# approved_label counts only when one of these logins added it. Empty = never.
+# Proves nothing if the factory acts under one of these accounts.
+approvers:
+- alexsiri7
 screened_branches:
 - archon/*
 screened_authors: []
@@ -47,6 +51,7 @@ extra_deny_paths:
 - '*/_worker.js/*'
 - tests/browser.mjs
 - tests/serve.mjs
+- tests/browser-cleanup.mjs
 - requirements/*
 sensitive_path_words:
 - auth
@@ -75,7 +80,7 @@ code_patterns:
   - \b(execa|shelljs)\b
   - \bfetch\s*\(
   - \b(XMLHttpRequest|WebSocket|EventSource|sendBeacon)\b
-  - (require\s*\(\s*|from\s+|import\s*\(\s*)[\'\"](node:)?(fs|fs/promises|http|https|http2|os|vm|child_process|readline)[\'"]
+  - (require\s*\(\s*|from\s+|import\s*\(\s*)[\'\"](node:)?(fs|http|https|http2|os|vm|child_process|readline|module|inspector|v8|wasi|dns|process)(/promises)?[\'"]
   - \bprocess\s*\[
   - \{[^}]*\benv\b[^}]*\}\s*=\s*process
   - (require|import)\s*\(\s*[^)]*[\'\"]\s*\+
@@ -87,6 +92,14 @@ code_patterns:
   - \b((inner|outer)HTML|insertAdjacentHTML)\b
   - \beval\s*\)?\s*\(
   - \b(new\s+Function\b|Function\s*\()
+  - \bprocess\s*\.\s*(binding|dlopen|_rawDebug)\b
+  - \b(getBuiltinModule|_linkedBinding|mainModule)\b
+  - \b(globalThis|global|window)\s*\[
+  - \b(spawn|spawnSync|exec|execSync|execFile|execFileSync|fork)\s*\(
+  - \b(vm|fs)\s*\.\s*\w+
+  - \b(createRequire|_load)\b
+  - \brequire\s*\(\s*[^'"\s)]
+  - \bimport\s*\(\s*[^'"\s)]
   mjs: *id001
   cjs: *id001
   jsx: *id001
