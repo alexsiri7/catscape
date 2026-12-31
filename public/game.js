@@ -1137,16 +1137,6 @@ function flushText(){
   }
   textQ.length = 0;
 }
-function wrap(str, max){
-  const words = str.split(' '), lines = []; let line = '';
-  for (const w of words) {
-    if ((line + ' ' + w).trim().length > max) { lines.push(line.trim()); line = w; }
-    else line += ' ' + w;
-  }
-  if (line.trim()) lines.push(line.trim());
-  return lines;
-}
-
 function drawSolid(tx, ty){
   const pal = cur.def.pal, x = tx*T, y = ty*T;
   const wall = (a, b) => tile(a, b) === '#';
@@ -1245,27 +1235,6 @@ function drawDoor(x, y){
   ctx.fillStyle = '#7a4d2c'; ctx.fillRect(x+4, y-8, 8, 7); ctx.fillRect(x+4, y+3, 8, 9);
   ctx.fillStyle = '#ffd35a'; ctx.fillRect(x+11, y+1, 2, 2);
   ctx.fillStyle = `rgba(255,220,140,${0.4 + 0.2*Math.sin(frame/15)})`; ctx.fillRect(x+2, y+15, 12, 1);
-}
-function drawWindow(x, y){
-  const gx = x-4, gy = y-14, gw = 24, gh = 30;
-  // moonlight spill
-  ctx.fillStyle = 'rgba(190,210,255,0.05)';
-  ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(gx+gw, gy+gh); ctx.lineTo(gx-110, H); ctx.lineTo(gx-190, H); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = `rgba(255,240,190,${0.10 + 0.05*Math.sin(frame/20)})`; ctx.fillRect(gx-5, gy-5, gw+10, gh+10);
-  ctx.fillStyle = '#e9dfcc'; ctx.fillRect(gx, gy, gw, gh);
-  const bands = ['#0d1638','#16224a','#1f2e5e','#2a3c72'];
-  bands.forEach((c, i) => { ctx.fillStyle = c; ctx.fillRect(gx+2, gy+2 + i*6.5, gw-4, 7); });
-  ctx.fillStyle = '#fff4c8'; ctx.fillRect(gx+13, gy+5, 6, 6);
-  ctx.fillStyle = '#0d1638'; ctx.fillRect(gx+16, gy+4, 4, 4);
-  ctx.fillStyle = '#ffffff';
-  [[5,6],[9,13],[6,19],[16,17],[4,24]].forEach(([a,b]) => { if ((frame + a*7) % 90 > 10) ctx.fillRect(gx+a, gy+b, 1, 1); });
-  // raised sash
-  ctx.fillStyle = '#e9dfcc'; ctx.fillRect(gx, gy+9, gw, 2);
-  ctx.fillStyle = 'rgba(200,220,255,.25)'; ctx.fillRect(gx+2, gy+2, gw-4, 7);
-  // curtains
-  ctx.fillStyle = '#b0413e'; ctx.fillRect(gx-4, gy-3, 4, gh+3); ctx.fillRect(gx+gw, gy-3, 4, gh+3);
-  ctx.fillStyle = '#7d2b2a'; ctx.fillRect(gx-3, gy-3, 1, gh+3); ctx.fillRect(gx+gw+2, gy-3, 1, gh+3);
-  ctx.fillStyle = '#5a3a2a'; ctx.fillRect(gx-6, gy-4, gw+12, 2);
 }
 function drawGate(tx, ty, g){
   const x = tx*T, y = ty*T, a = anim.gates[g];
@@ -1398,8 +1367,7 @@ function birdPos(){
   // bird perched on the outside sill of the bedroom window, then flies off
   if (story.birdState === 'gone') return null;
   if (story.birdState === 'perched') return { x:109 + ((story.birdT >> 6) % 3 === 2 ? 1 : 0), y:130 + ((story.birdT >> 4) % 4 === 0 ? -1 : 0), spr:BIRD1, flip:(story.birdT >> 7) % 2 === 1 };
-  { const k = story.birdT; return { x:109 + k * 0.9, y:130 - k * 0.8 - Math.sin(k/3)*1.5, spr:(k >> 2) & 1 ? BIRD2 : BIRD3, flip:false }; }
-  return null;
+  const k = story.birdT; return { x:109 + k * 0.9, y:130 - k * 0.8 - Math.sin(k/3)*1.5, spr:(k >> 2) & 1 ? BIRD2 : BIRD3, flip:false };
 }
 function drawBedroomWindow(x, y){
   const gx = x, gy = y, gw = 34, gh = 30;
