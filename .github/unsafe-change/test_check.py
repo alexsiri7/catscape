@@ -2,7 +2,11 @@
 
 import contextlib
 import io
+import json
+import os
+import re
 import unittest
+from unittest import mock
 
 import check
 
@@ -466,6 +470,110 @@ class CheckPr(unittest.TestCase):
                     issue_events=ev_labeled("alexsiri7")),
             7, POLICY, head_sha="EVT", base_sha="B0")
         self.assertEqual((code, problems), (0, []))
+
+
+class LogOutput(unittest.TestCase):
+    def _run_main(self, gh):
+        env = {
+            "GITHUB_REPOSITORY": "o/r",
+            "GITHUB_TOKEN": "t",
+            "PR_NUMBER": "7",
+            "HEAD_SHA": "EVT",
+            "BASE_SHA": "B0",
+        }
+        buf = io.BytesIO()
+        out = io.TextIOWrapper(buf, encoding="utf-8")
+        with mock.patch.dict(os.environ, env, clear=False), \
+             mock.patch.object(check, "GitHub", return_value=gh), \
+             contextlib.redirect_stdout(out):
+            code = check.main([])
+        out.flush()
+        return code, buf.getvalue().decode("utf-8").splitlines()
+
+    def test_main_escapes_control_and_surrogate_characters_across_problem_sources(self):
+        pkg = json.dumps({
+            "dependencies": {
+                "react": "git+https://x/\ud800",
+                "a\n::error::fake": "1",
+                "b\r\x1b[31m\u2028\u202e": "1",
+                "c\ud800": "1",
+                "\udce2\udc80\udcae": "1",
+            },
+        })
+        gh = FakeGitHub(
+            [
+                f("package.json", "modified", added("x")),
+                f(".github/a\n::warning::fake", "added", added("x")),
+                f("secret\r::error::fake.js", "added", added("x")),
+                f("public/a\t\x1b[2K.js", "modified", added("const x = process.env.SECRET\t\x1b[31m;")),
+                f("migrations/2026_x.sql", patch=added("CREATE", "ROLE evil;")),
+            ],
+            {
+                ("package.json", "MB"): '{"dependencies": {"react": "1"}}',
+                ("package.json", "EVT"): pkg,
+            },
+        )
+        code, lines = self._run_main(gh)
+
+        self.assertEqual(code, 1)
+        m = re.fullmatch(r"::stop-commands::([0-9a-f]{32})", lines[0])
+        self.assertIsNotNone(m, lines[0])
+        self.assertEqual(lines[-1], "::" + m.group(1) + "::")
+        problem_lines = lines[2:-1]
+        self.assertEqual(len(problem_lines), 6)
+        for line in lines[1:-1]:
+            self.assertFalse(line.lstrip().startswith("::"), line)
+        self.assertIn(r"a\n::error::fake", problem_lines[0])
+        self.assertIn(r"b\r\x1b[31m\u2028\u202e", problem_lines[0])
+        self.assertIn(r"c\ud800", problem_lines[0])
+        self.assertIn(r"\udce2\udc80\udcae", problem_lines[0])
+        self.assertIn(r"react (git+https://x/\ud800)", problem_lines[1])
+        self.assertIn(r".github/a\n::warning::fake", problem_lines[2])
+        self.assertIn(r"secret\r::error::fake.js", problem_lines[3])
+        self.assertIn(r"\bprocess\.env\b", problem_lines[4])
+        self.assertIn(r"CREATE\nROLE", problem_lines[5])
+
+    def test_main_uses_fresh_stop_token_when_passing(self):
+        tokens = []
+        for _ in range(2):
+            code, lines = self._run_main(FakeGitHub([f("public/game.js", "modified", added("const x = 1;"))]))
+            self.assertEqual(code, 0)
+            m = re.fullmatch(r"::stop-commands::([0-9a-f]{32})", lines[0])
+            self.assertIsNotNone(m, lines)
+            self.assertEqual(lines[-1], "::" + m.group(1) + "::")
+            self.assertTrue(lines[1].startswith("unsafe-change: ok — 1 file(s)"))
+            tokens.append(m.group(1))
+        self.assertNotEqual(tokens[0], tokens[1])
+
+    def test_dry_run_escapes_control_and_surrogate_chars_without_stop_commands(self):
+        class MaliciousPRs(FakeGitHub):
+            def compare(self, base, head):
+                n = len(self.compared)
+                self.compared.append((base, head))
+                if n == 0:
+                    raise RuntimeError("bad\n::error::injected\x1b[31m\ud800")
+                if n == 1:
+                    return "MB", [f("package.json", "modified", added("x"))]
+                return "MB", [f("public/game.js", "modified", added("const x = 1;"))]
+
+        gh = MaliciousPRs([], {
+            ("package.json", "MB"): '{"dependencies": {}}',
+            ("package.json", "LIVE2"): '{"dependencies": {"c\\ud800": "1"}}',
+        })
+        buf = io.BytesIO()
+        out = io.TextIOWrapper(buf, encoding="utf-8")
+        with contextlib.redirect_stdout(out):
+            check.dry_run(gh, ["7", "7", "7"], POLICY)
+        out.flush()
+        lines = buf.getvalue().decode("utf-8").splitlines()
+        self.assertEqual(lines, [
+            "#7 HOLD",
+            r"    - could not be checked: RuntimeError: bad\n::error::injected\x1b[31m\ud800",
+            "#7 HOLD",
+            r"    - package.json: adds new dependencies: c\ud800",
+            "#7 pass",
+            "2 of 3 would be held",
+        ])
 
 if __name__ == "__main__":
     unittest.main()

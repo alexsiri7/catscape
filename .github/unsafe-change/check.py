@@ -42,6 +42,7 @@ import fnmatch
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import tomllib
@@ -395,6 +396,11 @@ def evaluate(files: list[dict], policy: dict, fetch=None) -> list[str]:
     return problems
 
 
+def _escape_control(text: str) -> str:
+    """Escape non-printable characters before log output."""
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in text)
+
+
 def approved_by(events: list[dict], label: str, approvers: list[str]) -> bool:
     """Whether `label` is on, put there last by one of `approvers`.
 
@@ -527,8 +533,20 @@ def dry_run(gh: GitHub, prs: list[str], policy: dict) -> None:
         held += code
         print("#%s %s" % (n, "HOLD" if code else "pass"))
         for p in problems:
-            print("    - " + p)
+            print("    - " + _escape_control(p))
     print("%d of %d would be held" % (held, len(prs)))
+
+
+def _print_ci_report(summary: str, problems: list[str]) -> None:
+    # Stop workflow command processing around untrusted PR text with an unguessable token.
+    stop = secrets.token_hex(16)
+    print("::stop-commands::" + stop)
+    try:
+        print(_escape_control(summary))
+        for p in problems:
+            print("  - " + _escape_control(p))
+    finally:
+        print("::" + stop + "::")
 
 
 def main(argv: list[str]) -> int:
@@ -547,9 +565,7 @@ def main(argv: list[str]) -> int:
     gh = GitHub(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_TOKEN"])
     code, problems, summary = check_pr(gh, int(os.environ["PR_NUMBER"]), load_policy(),
                                      head_sha=os.environ["HEAD_SHA"], base_sha=os.environ["BASE_SHA"])
-    print(summary)
-    for p in problems:
-        print("  - " + p)
+    _print_ci_report(summary, problems)
     return code
 
 
