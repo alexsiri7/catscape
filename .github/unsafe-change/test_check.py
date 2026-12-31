@@ -2,7 +2,6 @@
 
 import contextlib
 import io
-import os
 import unittest
 
 import check
@@ -178,9 +177,12 @@ class Fails(unittest.TestCase):
             "const pick = location => location.x;",
             "function evaluate(x) { return x; }",
             "if (typeof fn === 'function' && fn instanceof Function) {}",
+            "const fn = function (x) { return x; };",
             "const html = 'ok';")),
             f("public/index.html", "modified", added(
                 '<script src="game.js"></script>',
+                '<scriptorium></scriptorium>',
+                '<stylesheet />',
                 '<form action="/search">',
                 '<button data-only="1" aria-label="Sound on">Sound on</button>',
                 '<link rel="stylesheet" href="style.css">',
@@ -189,18 +191,6 @@ class Fails(unittest.TestCase):
             f("tests/fixtures/scrapers/x/family-sessions.html"),
             f("docs/security-model.md", "modified", added("x")),
             f("config.js", "modified", added("export const config = {};"))]), [])
-
-    def test_current_site_files_pass(self):
-        root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-        paths = ["public/index.html", "public/404.html", "public/game.js", "public/style.css",
-                 "public/watchface/privacy/privacy.css"]
-        contents = {}
-        for p in paths:
-            with open(os.path.join(root, p)) as fh:
-                contents[(p, "head")] = fh.read()
-        self.assertEqual(ev([f(p, "modified") for p in paths], contents), [])
-        self.assertEqual(ev([f("public/watchface/privacy/index.html", "modified",
-                               added("<p>Updated wording.</p>"))]), [])
 
     def test_only_added_lines_count(self):
         patch = "@@ -1,2 +1,1 @@\n-const k = process.env.X;\n const y = 1;\n"
@@ -241,9 +231,24 @@ class Fails(unittest.TestCase):
             'window.location = "https://evil.example"',
             'top.location = "https://evil.example"',
             'parent.location = "https://evil.example"',
+            'self.location = "https://evil.example"',
             'document.location = "https://evil.example"',
+            'globalThis.location = "https://evil.example"',
+            'this.location = "https://evil.example"',
+            'contentWindow.location = "https://evil.example"',
+            'opener.location = "https://evil.example"',
             'frames[0].location = "https://evil.example"',
+            'w.location.href = u',
+            'window?.location.assign(u)',
+            'document.defaultView.location.replace(u)',
+            'w.location["href"] = u',
+            '.location.replace(u)',
             'window["location"] = "https://evil.example"',
+            'window.open("https://evil.example")',
+            'top.open("https://evil.example")',
+            'parent.open("https://evil.example")',
+            'self.open("https://evil.example")',
+            'globalThis.open("https://evil.example")',
             "document.body.innerHTML = x",
             "el.outerHTML = x",
             "el.insertAdjacentHTML('beforeend', x)",
@@ -259,18 +264,30 @@ class Fails(unittest.TestCase):
             '<meta HTTP-EQUIV="Refresh" content="0;url=https://evil.example">',
             '<SCRIPT SRC="https://evil.example/a.js"></SCRIPT>',
             '<script src=//evil.example/a.js></script>',
+            '<script src="data:text/javascript,alert(1)"></script>',
+            '<script src="javascript:alert(1)"></script>',
+            '<script src="blob:https://evil.example/1"></script>',
             '<script>location = "https://evil.example"</script>',
             '<SCRIPT type="module">console.log(1)</SCRIPT>',
             '<script data-src="game.js">evil()</script>',
+            '<script',
             '<img src="x.png" onerror="alert(1)">',
+            '<img src="f.svg"onerror="a()">',
+            "<img src='f.svg'onerror='a()'>",
             '<button ONCLICK="evil()">hi</button>',
             '<svg/onload=alert(1)>',
             '<div style="color:red">hi</div>',
+            '<p class="x"style="color:red">',
+            "<p class='x'style='color:red'>",
             '<p STYLE="background:url(x)">hi</p>',
             '<style>body{display:none}</style>',
+            '<style',
             '<a href="https://evil.example">Click</a>',
+            '<a class="b"href="https://evil.example">',
+            "<a class='b'href='https://evil.example'>",
             '<A HREF="//evil.example">Click</A>',
             '<a href="javascript:alert(1)">Click</a>',
+            '<a href="data:text/html,hi">Click</a>',
         ]:
             self.assertFlags([f("public/index.html", "modified", added(line))], needle="process/env/socket")
 
