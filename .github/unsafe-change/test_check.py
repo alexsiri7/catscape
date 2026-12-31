@@ -264,6 +264,18 @@ class Screened(unittest.TestCase):
     def test_closing_keywords(self):
         self.assertEqual(sorted(int(m) for m in check.CLOSING_RE.findall("Fixes #12, closes #3 and resolved #7; not #9")), [3, 7, 12])
 
+    def test_factory_authors_are_judged_on_any_branch(self):
+        def pull(login):
+            return {"head": {"ref": "feature/x"}, "user": {"login": login}, "labels": []}
+        for login, judged in [
+            ("alex-siri-ltd-factory[bot]", True),
+            ("alexsiri7-factory", True),
+            ("alexsiri7", False),
+            ("dependabot[bot]", False),
+        ]:
+            with self.subTest(login=login):
+                self.assertEqual(check.applies(pull(login), [], POLICY), judged)
+
     def test_globs(self):
         self.assertTrue(check.glob_match("a/b/Dockerfile.dev", "Dockerfile*"))
         self.assertTrue(check.glob_match(".github/workflows/x.yml", ".github/*"))
