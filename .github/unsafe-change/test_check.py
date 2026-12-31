@@ -205,6 +205,7 @@ class Fails(unittest.TestCase):
             "const ctx = new (window.AudioContext || window.webkitAudioContext)();",
             "const websocketUrl = base + '/ws';",
             "cat.location = 'bed';",
+            "const my_location = 'bed';",
             "if (window.location === target) {}",
             "const pick = location => location.x;",
             "function evaluate(x) { return x; }",
@@ -276,6 +277,14 @@ class Fails(unittest.TestCase):
             'w.location["href"] = u',
             '.location.replace(u)',
             'window["location"] = "https://evil.example"',
+            'globalThis["location"] = "https://evil.example"',
+            'top["location"] = "https://evil.example"',
+            "parent['location'] = 'https://evil.example'",
+            'self["location"] = "https://evil.example"',
+            "document['location'] = 'https://evil.example'",
+            'this["location"] = "https://evil.example"',
+            "contentWindow['location'] = 'https://evil.example'",
+            'opener["location"] = "https://evil.example"',
             'window.open("https://evil.example")',
             'top.open("https://evil.example")',
             'parent.open("https://evil.example")',
@@ -294,7 +303,9 @@ class Fails(unittest.TestCase):
     def test_html_injection_and_navigation_patterns_fail(self):
         for line in [
             '<meta HTTP-EQUIV="Refresh" content="0;url=https://evil.example">',
+            "<meta http-equiv='refresh' content='0;url=https://evil.example'>",
             '<SCRIPT SRC="https://evil.example/a.js"></SCRIPT>',
+            "<script src='https://evil.example/a.js'></script>",
             '<script src=//evil.example/a.js></script>',
             '<script src="data:text/javascript,alert(1)"></script>',
             '<script src="javascript:alert(1)"></script>',
@@ -308,7 +319,10 @@ class Fails(unittest.TestCase):
             "<img src='f.svg'onerror='a()'>",
             '<button ONCLICK="evil()">hi</button>',
             '<svg/onload=alert(1)>',
+            'onerror="alert(1)"',
             '<div style="color:red">hi</div>',
+            '<div/style="color:red">',
+            'style="color:red"',
             '<p class="x"style="color:red">',
             "<p class='x'style='color:red'>",
             '<p STYLE="background:url(x)">hi</p>',
@@ -322,6 +336,8 @@ class Fails(unittest.TestCase):
             '<A HREF="//evil.example">Click</A>',
             '<a href="javascript:alert(1)">Click</a>',
             '<a href="data:text/html,hi">Click</a>',
+            '<a/href="https://evil.example">',
+            'href="https://evil.example"',
         ]:
             self.assertFlags([f("public/index.html", "modified", added(line))], needle="process/env/socket")
 
