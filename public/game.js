@@ -487,6 +487,7 @@ const KEYMAP = {
   x:'paw', X:'paw', j:'paw', J:'paw', r:'restart', R:'restart'
 };
 addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === 'm' || e.key === 'M') { toggleMute(); return; }
   if (e.key === 'h' || e.key === 'H') { showHint(); return; }
   const k = KEYMAP[e.key];

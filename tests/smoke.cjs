@@ -472,6 +472,84 @@ test('keyboard arrow keys, space, h, m and blur are wired to the game', () => {
   assert.equal(P().vx, 0);
 });
 
+test('keyboard shortcuts with Ctrl, Cmd or Alt do not trigger game actions', () => {
+  hold('right', 20);
+  step(30);
+  const x = P().x;
+  assert.notEqual(x, t.cur.entry.x);
+  assert.equal(P().vx, 0);
+
+  const sendKey = (key, mods = {}) => {
+    let prevented = false;
+    winListeners.keydown({ key, repeat: false, preventDefault() { prevented = true; }, ...mods });
+    return prevented;
+  };
+
+  const muteBefore = els.btnMute.textContent;
+  assert.notEqual(t.thoughts[0]?.text, t.hint.text);
+
+  for (const mod of ['ctrlKey', 'metaKey', 'altKey']) {
+    for (const key of ['r', 'R', 's', 'd', 'a', 'w', ' ', 'x', 'ArrowRight']) {
+      assert.equal(sendKey(key, { [mod]: true }), false, `${mod}+${key} must not call preventDefault`);
+      step(2);
+      assert.equal(P().x, x, `${mod}+${key} must not move or restart Lyra`);
+      assert.equal(P().vx, 0, `${mod}+${key} must not set vx`);
+      assert.equal(P().vy, 0, `${mod}+${key} must not jump`);
+      assert.equal(P().meowT, 0, `${mod}+${key} must not meow`);
+      assert.equal(P().pawT, 0, `${mod}+${key} must not swat`);
+      winListeners.keyup({ key, [mod]: true });
+    }
+    for (const key of ['m', 'M']) {
+      assert.equal(sendKey(key, { [mod]: true }), false, `${mod}+${key} must not call preventDefault`);
+      assert.equal(els.btnMute.textContent, muteBefore, `${mod}+${key} must not toggle mute`);
+    }
+    for (const key of ['h', 'H']) {
+      assert.equal(sendKey(key, { [mod]: true }), false, `${mod}+${key} must not call preventDefault`);
+      assert.notEqual(t.thoughts[0]?.text, t.hint.text, `${mod}+${key} must not show a hint`);
+    }
+  }
+
+  // Plain keys still work, including Shift+letter, and keyup with a modifier held releases the key.
+  assert.equal(sendKey('d'), true);
+  step(10);
+  assert.ok(P().vx > 0);
+  winListeners.keyup({ key: 'd', ctrlKey: true });
+  step(30);
+  assert.equal(P().vx, 0);
+
+  assert.equal(sendKey('a'), true);
+  step(10);
+  assert.ok(P().vx < 0);
+  winListeners.keyup({ key: 'a' });
+  step(30);
+  assert.equal(P().vx, 0);
+
+  assert.equal(sendKey('s'), true);
+  step(1);
+  assert.ok(P().meowT > 0);
+  winListeners.keyup({ key: 's' });
+
+  assert.equal(sendKey('m'), false);
+  assert.equal(els.btnMute.textContent, 'Sound off');
+  assert.equal(sendKey('m'), false);
+  assert.equal(els.btnMute.textContent, 'Sound on');
+
+  assert.equal(sendKey('h'), false);
+  assert.equal(t.thoughts[0].text, t.hint.text);
+
+  assert.equal(sendKey('r'), true);
+  step(1);
+  assert.equal(P().x, t.cur.entry.x);
+  winListeners.keyup({ key: 'r' });
+
+  hold('right', 20);
+  assert.notEqual(P().x, t.cur.entry.x);
+  assert.equal(sendKey('R', { shiftKey: true }), true);
+  step(1);
+  assert.equal(P().x, t.cur.entry.x);
+  winListeners.keyup({ key: 'R', shiftKey: true });
+});
+
 test('the touch pad and toolbar buttons are wired to the game', () => {
   fire(pad.right, 'pointerdown', { pointerId: 1, preventDefault(){} });
   step(10);
