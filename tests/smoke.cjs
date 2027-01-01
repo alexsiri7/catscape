@@ -726,9 +726,32 @@ test('fuzz: random input in every room never throws and keeps state sane', () =>
 
 (async () => {
   const { server } = await import('./serve.mjs');
-  const get = url => { const res = { setHeader() {}, writeHead(s) { this.status = s; }, end() {} }; server.emit('request', { url, method: 'GET' }, res); return res.status; };
-  assert.equal(get('/%'), 404);
-  assert.equal(get('/'), 200);
+  const get = url => {
+    const res = { setHeader() {}, writeHead(s) { this.status = s; }, end(b) { this.body = b ? b.toString('utf8') : ''; } };
+    server.emit('request', { url, method: 'GET' }, res);
+    return res;
+  };
+  assert.equal(get('/%').status, 404);
+  const home = get('/');
+  assert.equal(home.status, 200);
   passed++; console.log('ok - test server answers a malformed percent-escape with 404 instead of crashing');
+
+  const link = home.body.match(/<a\b[^>]*\bhref=["']([^"']+)["'][^>]*>\s*Privacy\s*<\/a>/i);
+  assert.ok(link, 'index.html has no Privacy link');
+  const noticeUrl = new URL(link[1], 'https://catscape.invalid/');
+  assert.equal(noticeUrl.origin, 'https://catscape.invalid', `privacy link leaves the site: ${link[1]}`);
+  const notice = get(noticeUrl.pathname);
+  assert.equal(notice.status, 200, `${noticeUrl.pathname} returned ${notice.status}`);
+  assert.match(notice.body, /<link\b[^>]*\brel=["']stylesheet["'][^>]*>/i, `${noticeUrl.pathname} has no stylesheet link`);
+  const localRefs = [...notice.body.matchAll(/\b(?:href|src)=["']([^"']+)["']/gi)]
+    .map(([, ref]) => new URL(ref, noticeUrl))
+    .filter(u => u.origin === noticeUrl.origin);
+  assert.ok(localRefs.length > 0, `${noticeUrl.pathname} has no local assets or links`);
+  for (const u of localRefs) {
+    const r = get(u.pathname);
+    assert.equal(r.status, 200, `${u.pathname} referenced by ${noticeUrl.pathname} returned ${r.status}`);
+    assert.ok(r.body.length > 0, `${u.pathname} referenced by ${noticeUrl.pathname} is empty`);
+  }
+  passed++; console.log('ok - the privacy notice link and its local assets resolve');
   console.log(`\n${passed} passed`);
 })().catch(e => { console.error(e); process.exit(1); });
